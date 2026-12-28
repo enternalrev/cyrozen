@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MangaTab(
     showSearch: Boolean,
+    safeOnly: Boolean = false,
     onOpenManga: (MangaItem) -> Unit,
 ) {
     val repo = remember { MangaDexRepository() }
@@ -95,7 +96,7 @@ fun MangaTab(
                 loadingMore = true
             }
             val nextOffset = if (reset) 0 else offset + 24
-            runCatching { repo.browse(filter, genreId, activeQuery, nextOffset) }
+            runCatching { repo.browse(filter, genreId, activeQuery, nextOffset, safeOnly = safeOnly) }
                 .onSuccess { list ->
                     items = if (reset) list else (items + list).distinctBy { it.id }
                     offset = nextOffset
@@ -110,7 +111,7 @@ fun MangaTab(
         }
     }
 
-    LaunchedEffect(filter, genreId, activeQuery) {
+    LaunchedEffect(filter, genreId, activeQuery, safeOnly) {
         load(reset = true)
     }
 

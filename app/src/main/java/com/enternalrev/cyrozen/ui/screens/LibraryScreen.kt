@@ -46,7 +46,9 @@ import com.enternalrev.cyrozen.ui.theme.MonoFont
 fun LibraryScreen(
     bookmarks: List<SavedBookmark>,
     downloads: List<DownloadedVideo>,
+    safeMode: Boolean,
     verticalReader: Boolean,
+    onToggleSafeMode: () -> Unit,
     onToggleVerticalReader: (Boolean) -> Unit,
     onOpenBookmark: (SavedBookmark) -> Unit,
     onRemoveBookmark: (SavedBookmark) -> Unit,
@@ -55,6 +57,11 @@ fun LibraryScreen(
     onBack: () -> Unit,
 ) {
     val c = LocalNothingColors.current
+    val visibleBookmarks = if (safeMode) {
+        bookmarks.filter { it.kind == "movie" || it.kind == "manga" }
+    } else {
+        bookmarks
+    }
 
     Column(
         modifier = Modifier
@@ -83,7 +90,40 @@ fun LibraryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.surface)
+                .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "SAFE MODE",
+                    fontFamily = DotoFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = c.textPrimary,
+                )
+                Text(
+                    text = if (safeMode) "Only Movies & Safe Manga visible" else "All sections unlocked",
+                    fontFamily = MonoFont,
+                    fontSize = 11.sp,
+                    color = c.textSecondary,
+                )
+            }
+            Switch(
+                checked = safeMode,
+                onCheckedChange = { onToggleSafeMode() },
+                colors = SwitchDefaults.colors(checkedTrackColor = androidx.compose.ui.graphics.Color(0xFF22C55E)),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(c.surface)
                 .border(1.dp, c.border, RoundedCornerShape(12.dp))
@@ -113,7 +153,7 @@ fun LibraryScreen(
             )
         }
 
-        if (downloads.isEmpty() && bookmarks.isEmpty()) {
+        if (downloads.isEmpty() && visibleBookmarks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = "NO DOWNLOADS OR SAVED ITEMS",
@@ -186,10 +226,10 @@ fun LibraryScreen(
                     }
                 }
 
-                if (bookmarks.isNotEmpty()) {
+                if (visibleBookmarks.isNotEmpty()) {
                     item {
                         Text(
-                            text = "BOOKMARKS (${bookmarks.size})",
+                            text = "BOOKMARKS (${visibleBookmarks.size})",
                             fontFamily = DotoFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
@@ -198,7 +238,7 @@ fun LibraryScreen(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    items(bookmarks, key = { "${it.kind}:${it.id}" }) { bm ->
+                    items(visibleBookmarks, key = { "${it.kind}:${it.id}" }) { bm ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

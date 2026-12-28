@@ -1,9 +1,19 @@
 package com.enternalrev.cyrozen.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,16 +37,24 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +71,8 @@ import com.enternalrev.cyrozen.ui.theme.MonoFont
 fun NothingTopBar(
     title: String = "CYROZEN",
     isDark: Boolean,
+    safeMode: Boolean,
+    onToggleSafeMode: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleSearch: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -62,7 +82,7 @@ fun NothingTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(c.bg)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -71,7 +91,7 @@ fun NothingTopBar(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(c.accent)
+                    .background(if (safeMode) Color(0xFF22C55E) else c.accent)
             )
             Spacer(Modifier.width(10.dp))
             Text(
@@ -82,15 +102,37 @@ fun NothingTopBar(
                 letterSpacing = 2.sp,
                 color = c.textPrimary,
             )
+            if (safeMode) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "SAFE",
+                    fontFamily = DotoFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = Color(0xFF22C55E),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, Color(0xFF22C55E).copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onToggleSearch, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onToggleSafeMode, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Outlined.Shield,
+                    contentDescription = "Safe Mode",
+                    tint = if (safeMode) Color(0xFF22C55E) else c.textSecondary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.Search, contentDescription = "Search", tint = c.textPrimary, modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = onOpenLibrary, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onOpenLibrary, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.BookmarkBorder, contentDescription = "Saved", tint = c.textPrimary, modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = onToggleTheme, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onToggleTheme, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                     contentDescription = "Theme",
@@ -110,11 +152,13 @@ fun NothingChip(
     accentDot: Boolean = false,
 ) {
     val c = LocalNothingColors.current
+    val bgColor by animateColorAsState(if (selected) c.textPrimary else c.surface, label = "chipBg")
+    val borderColor by animateColorAsState(if (selected) c.textPrimary else c.border, label = "chipBorder")
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) c.textPrimary else c.surface,
-        border = BorderStroke(1.dp, if (selected) c.textPrimary else c.border),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -209,13 +253,29 @@ fun NothingVideoCard(
     onClick: () -> Unit,
 ) {
     val c = LocalNothingColors.current
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "videoScale",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .border(1.dp, c.border, RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick() },
+                )
+            },
     ) {
         Box(
             modifier = Modifier
@@ -235,12 +295,12 @@ fun NothingVideoCard(
                     fontFamily = MonoFont,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = androidx.compose.ui.graphics.Color.White,
+                    color = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.78f))
+                        .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -279,13 +339,29 @@ fun NothingPosterCard(
     onClick: () -> Unit,
 ) {
     val c = LocalNothingColors.current
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "posterScale",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .border(1.dp, c.border, RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick() },
+                )
+            },
     ) {
         Box(
             modifier = Modifier
@@ -305,7 +381,7 @@ fun NothingPosterCard(
                     fontFamily = DotoFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp,
-                    color = androidx.compose.ui.graphics.Color.White,
+                    color = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
@@ -319,12 +395,12 @@ fun NothingPosterCard(
                     text = bottomBadge,
                     fontFamily = MonoFont,
                     fontSize = 10.sp,
-                    color = androidx.compose.ui.graphics.Color.White,
+                    color = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.78f))
+                        .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
@@ -345,10 +421,27 @@ fun NothingPosterCard(
 @Composable
 fun NothingLoadingState(label: String = "LOADING...") {
     val c = LocalNothingColors.current
+    val inf = rememberInfiniteTransition(label = "pulse")
+    val alpha by inf.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "dotAlpha",
+    )
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(3) { i ->
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .alpha(if (i == 1) 1.15f - alpha * 0.6f else alpha)
+                            .clip(CircleShape)
+                            .background(if (i == 1) c.accent else c.textPrimary)
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             Text(label, fontFamily = DotoFont, fontSize = 12.sp, letterSpacing = 1.5.sp, color = c.textSecondary)
         }
     }

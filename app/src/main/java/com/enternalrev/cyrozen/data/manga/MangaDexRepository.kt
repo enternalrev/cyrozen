@@ -15,9 +15,13 @@ class MangaDexRepository {
         query: String = "",
         offset: Int = 0,
         limit: Int = 24,
+        safeOnly: Boolean = false,
     ): List<MangaItem> = withContext(Dispatchers.IO) {
         val sb = StringBuilder("${CyrozenHttp.MD_BASE}/manga?limit=$limit&offset=$offset&includes[]=cover_art")
-        sb.append("&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica")
+        sb.append("&contentRating[]=safe")
+        if (!safeOnly) {
+            sb.append("&contentRating[]=suggestive&contentRating[]=erotica")
+        }
         if (filter.langCode != null) {
             sb.append("&originalLanguage[]=${filter.langCode}")
         }

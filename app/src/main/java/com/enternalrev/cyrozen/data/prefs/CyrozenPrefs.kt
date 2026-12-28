@@ -37,6 +37,9 @@ class CyrozenPrefs(context: Context) {
     private val _verticalReader = MutableStateFlow(prefs.getBoolean(KEY_VERTICAL, true))
     val verticalReader: StateFlow<Boolean> = _verticalReader.asStateFlow()
 
+    private val _safeMode = MutableStateFlow(prefs.getBoolean(KEY_SAFE_MODE, false))
+    val safeMode: StateFlow<Boolean> = _safeMode.asStateFlow()
+
     private val _bookmarks = MutableStateFlow(loadBookmarks())
     val bookmarks: StateFlow<List<SavedBookmark>> = _bookmarks.asStateFlow()
 
@@ -52,6 +55,12 @@ class CyrozenPrefs(context: Context) {
     fun setVerticalReader(vertical: Boolean) {
         _verticalReader.value = vertical
         prefs.edit().putBoolean(KEY_VERTICAL, vertical).apply()
+    }
+
+    fun toggleSafeMode() {
+        val next = !_safeMode.value
+        _safeMode.value = next
+        prefs.edit().putBoolean(KEY_SAFE_MODE, next).apply()
     }
 
     fun toggleBookmark(item: SavedBookmark) {
@@ -91,6 +100,7 @@ class CyrozenPrefs(context: Context) {
     private companion object {
         const val KEY_DARK = "dark_theme"
         const val KEY_VERTICAL = "vertical_reader"
+        const val KEY_SAFE_MODE = "safe_mode"
         const val KEY_BOOKMARKS = "bookmarks_json"
         const val KEY_DOWNLOADS = "downloads_json"
     }
