@@ -53,6 +53,11 @@ class MovieBoxRepository {
         "https://api6.aoneroom.com",
         "https://apig.inmoviebox.com",
         "https://api5.aoneroom.com",
+        "https://api4.aoneroom.com",
+        "https://api4sg.aoneroom.com",
+        "https://api3.aoneroom.com",
+        "https://api6sg.aoneroom.com",
+        "https://api.inmoviebox.com",
     )
 
     private val secretBytes = Base64.decode("76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O", Base64.DEFAULT)
@@ -107,11 +112,17 @@ class MovieBoxRepository {
         ensureToken()
         val se = if (isSeries) 1 else 0
         val ep = if (isSeries) 1 else 0
-        var res = request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"))
+        var res = runCatching {
+            request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"))
+        }.getOrElse {
+            request("GET", "/wefeed-mobile-bff/subject-api/play-info/v2", params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"))
+        }
         var data = res.optJSONObject("data")
         var streamsArr = data?.optJSONArray("streams") ?: data?.optJSONArray("streamList")
         if ((streamsArr == null || streamsArr.length() == 0) && !isSeries) {
-            res = request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "1", "ep" to "1"))
+            res = runCatching {
+                request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "1", "ep" to "1"))
+            }.getOrDefault(res)
             data = res.optJSONObject("data")
             streamsArr = data?.optJSONArray("streams") ?: data?.optJSONArray("streamList")
         }
@@ -159,90 +170,114 @@ class MovieBoxRepository {
         var lastErr: Throwable? = null
         for (base in hosts) {
             try {
-                val ts = System.currentTimeMillis()
-                val hostName = base.removePrefix("https://")
-                val allParams = LinkedHashMap<String, String>(params.size + 1)
-                allParams.putAll(params)
-                allParams["host"] = hostName
-
-                val sortedKeys = allParams.keys.sorted()
-                val rawQs = sortedKeys.joinToString("&") { "$it=${allParams[it]}" }
-                val encodedQs = sortedKeys.joinToString("&") {
-                    "${URLEncoder.encode(it, "UTF-8")}=${URLEncoder.encode(allParams[it], "UTF-8")}"
-                }
-
-                val bodyBytes = if (method == "POST") body.toByteArray(Charsets.UTF_8) else ByteArray(0)
-                val bodyMd5 = if (bodyBytes.isNotEmpty()) md5Hex(bodyBytes.copyOf(minOf(bodyBytes.size, 102400))) else ""
-                val clen = if (bodyBytes.isNotEmpty()) bodyBytes.size.toString() else ""
-                val canonical = listOf(
-                    method.uppercase(),
-                    "application/json",
-                    "application/json;charset=UTF-8",
-                    clen,
-                    ts.toString(),
-                    bodyMd5,
-                    "$path?$rawQs",
-                ).joinToString("\n")
-
-                val mac = Mac.getInstance("HmacMD5").apply { init(SecretKeySpec(secretBytes, "HmacMD5")) }
-                val sigB64 = Base64.encodeToString(mac.doFinal(canonical.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-
-                val stamp = "${ts / 1000}${(ts % 1000).toString().padStart(3, '0')}000123"
-                val build = "$stamp.${md5Hex((certSha + "oneroom" + stamp).toByteArray(Charsets.UTF_8))}"
-                val cinfo = JSONObject().apply {
-                    put("package_name", "com.community.oneroom")
-                    put("version_name", "4.0.03.0930.03")
-                    put("version_code", 50020132)
-                    put("os", "android")
-                    put("os_version", "13")
-                    put("device_id", "0123456789abcdef0123456789abcdef")
-                    put("region", "US")
-                    put("X-Client-Build", build)
-                }.toString()
-
-                val reqBuilder = Request.Builder()
-                    .url("$base$path?$encodedQs")
-                    .header("User-Agent", "com.community.oneroom/50020132 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)")
-                    .header("Accept", "application/json")
-                    .header("X-M-Version", "4.0.03.0930.03")
-                    .header("X-Sign-Version", "2.0")
-                    .header("X-Client-Token", "$ts,${md5Hex(ts.toString().reversed().toByteArray(Charsets.UTF_8))}")
-                    .header("X-Client-Build", build)
-                    .header("X-Client-Info", cinfo)
-                    .header("X-Client-Status", if (!skipToken && !cachedToken.isNullOrBlank()) "0" else "1")
-                    .header("X-Play-Mode", "2")
-                    .header("appid", "4U01pxRu278GqCZKY9")
-                    .header("region", "IN")
-                    .header("lang", "en")
-                    .header("os", "android")
-                    .header("X-Timestamp", ts.toString())
-                    .header("x-tr-signature", "$ts|2|$sigB64")
-
-                if (!skipToken && !cachedToken.isNullOrBlank()) {
-                    reqBuilder.header("Authorization", "Bearer $cachedToken")
-                }
-
-                if (method == "POST") {
-                    reqBuilder.post(body.toRequestBody(jsonMediaType))
+                val result = executeOnHost(base, method, path, params, body, skipToken)
+                if (result != null) return result
+                // Smart path healing on 404: toggle /wefeed-mobile-bff prefix
+                val altPath = if (path.startsWith("/wefeed-mobile-bff")) {
+                    path.removePrefix("/wefeed-mobile-bff")
                 } else {
-                    reqBuilder.get()
+                    "/wefeed-mobile-bff$path"
                 }
-
-                CyrozenHttp.client.newCall(reqBuilder.build()).execute().use { resp ->
-                    val text = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful && text.isNotBlank()) {
-                        return JSONObject(text)
-                    }
-                    if (resp.code == 401 && !skipToken) {
-                        cachedToken = null
-                    }
-                    lastErr = IllegalStateException("HTTP ${resp.code}")
-                }
+                val healed = executeOnHost(base, method, altPath, params, body, skipToken)
+                if (healed != null) return healed
+                lastErr = IllegalStateException("HTTP 404")
             } catch (t: Throwable) {
                 lastErr = t
             }
         }
         throw lastErr ?: IllegalStateException("Movie request failed")
+    }
+
+    private fun executeOnHost(
+        base: String,
+        method: String,
+        path: String,
+        params: Map<String, String>,
+        body: String,
+        skipToken: Boolean,
+    ): JSONObject? {
+        val ts = System.currentTimeMillis()
+        val hostName = base.removePrefix("https://")
+        val allParams = LinkedHashMap<String, String>(params.size + 1)
+        allParams.putAll(params)
+        allParams["host"] = hostName
+
+        val sortedKeys = allParams.keys.sorted()
+        val rawQs = sortedKeys.joinToString("&") { "$it=${allParams[it]}" }
+        val encodedQs = sortedKeys.joinToString("&") {
+            "${URLEncoder.encode(it, "UTF-8")}=${URLEncoder.encode(allParams[it], "UTF-8")}"
+        }
+
+        val bodyBytes = if (method == "POST") body.toByteArray(Charsets.UTF_8) else ByteArray(0)
+        val bodyMd5 = if (bodyBytes.isNotEmpty()) md5Hex(bodyBytes.copyOf(minOf(bodyBytes.size, 102400))) else ""
+        val clen = if (bodyBytes.isNotEmpty()) bodyBytes.size.toString() else ""
+        val canonical = listOf(
+            method.uppercase(),
+            "application/json",
+            "application/json;charset=UTF-8",
+            clen,
+            ts.toString(),
+            bodyMd5,
+            "$path?$rawQs",
+        ).joinToString("\n")
+
+        val mac = Mac.getInstance("HmacMD5").apply { init(SecretKeySpec(secretBytes, "HmacMD5")) }
+        val sigB64 = Base64.encodeToString(mac.doFinal(canonical.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+
+        val stamp = "${ts / 1000}${(ts % 1000).toString().padStart(3, '0')}000123"
+        val build = "$stamp.${md5Hex((certSha + "oneroom" + stamp).toByteArray(Charsets.UTF_8))}"
+        val cinfo = JSONObject().apply {
+            put("package_name", "com.community.oneroom")
+            put("version_name", "4.0.03.0930.03")
+            put("version_code", 50020132)
+            put("os", "android")
+            put("os_version", "13")
+            put("device_id", "0123456789abcdef0123456789abcdef")
+            put("region", "US")
+            put("X-Client-Build", build)
+        }.toString()
+
+        val reqBuilder = Request.Builder()
+            .url("$base$path?$encodedQs")
+            .header("User-Agent", "com.community.oneroom/50020132 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json;charset=UTF-8")
+            .header("Referer", "$base/")
+            .header("X-M-Version", "4.0.03.0930.03")
+            .header("X-Sign-Version", "2.0")
+            .header("X-Client-Token", "$ts,${md5Hex(ts.toString().reversed().toByteArray(Charsets.UTF_8))}")
+            .header("X-Client-Build", build)
+            .header("X-Client-Info", cinfo)
+            .header("X-Client-Status", if (!skipToken && !cachedToken.isNullOrBlank()) "0" else "1")
+            .header("X-Play-Mode", "2")
+            .header("appid", "4U01pxRu278GqCZKY9")
+            .header("region", "IN")
+            .header("lang", "en")
+            .header("os", "android")
+            .header("X-Timestamp", ts.toString())
+            .header("x-tr-signature", "$ts|2|$sigB64")
+
+        if (!skipToken && !cachedToken.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $cachedToken")
+        }
+
+        if (method == "POST") {
+            reqBuilder.post(body.toRequestBody(jsonMediaType))
+        } else {
+            reqBuilder.get()
+        }
+
+        CyrozenHttp.client.newCall(reqBuilder.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (resp.isSuccessful && text.isNotBlank()) {
+                return JSONObject(text)
+            }
+            if (resp.code == 404) return null
+            if (resp.code == 401 && !skipToken) {
+                cachedToken = null
+            }
+            throw IllegalStateException("HTTP ${resp.code}")
+        }
     }
 
     private fun parseItems(arr: JSONArray?): List<MovieItem> {
