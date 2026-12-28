@@ -2,9 +2,11 @@ package com.enternalrev.cyrozen.ui.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,26 +18,37 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -43,40 +56,74 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
+import com.enternalrev.cyrozen.core.download.VideoDownloader
 import com.enternalrev.cyrozen.core.network.CyrozenHttp
+import com.enternalrev.cyrozen.data.eporner.EpornerRepository
 import com.enternalrev.cyrozen.data.phtv.PornhubRepository
+import com.enternalrev.cyrozen.data.phtv.StreamSource
 import com.enternalrev.cyrozen.data.phtv.VideoStreams
+import com.enternalrev.cyrozen.data.prefs.DownloadedVideo
 import com.enternalrev.cyrozen.ui.components.NothingChip
 import com.enternalrev.cyrozen.ui.components.NothingErrorState
 import com.enternalrev.cyrozen.ui.components.NothingLoadingState
 import com.enternalrev.cyrozen.ui.theme.DotoFont
 import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
 import com.enternalrev.cyrozen.ui.theme.MonoFont
+import kotlinx.coroutines.launch
+import java.io.File
+
+sealed interface VideoPlayTarget {
+    data class Pornhub(val viewkey: String, val title: String, val thumbUrl: String) : VideoPlayTarget
+    data class Eporner(val id: String, val pageUrl: String, val title: String, val thumbUrl: String) : VideoPlayTarget
+    data class Local(val video: DownloadedVideo) : VideoPlayTarget
+}
 
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(
-    viewkey: String,
-    titleHint: String,
+    target: VideoPlayTarget,
     isBookmarked: Boolean,
     onToggleBookmark: (VideoStreams) -> Unit,
+    onSavedToApp: (DownloadedVideo) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val c = LocalNothingColors.current
-    val repo = remember { PornhubRepository() }
+    val scope = rememberCoroutineScope()
+    val phRepo = remember { PornhubRepository() }
+    val epRepo = remember { EpornerRepository() }
+
+    val targetId = when (target) {
+        is VideoPlayTarget.Pornhub -> target.viewkey
+        is VideoPlayTarget.Eporner -> target.id
+        is VideoPlayTarget.Local -> target.video.id
+    }
+    val titleHint = when (target) {
+        is VideoPlayTarget.Pornhub -> target.title
+        is VideoPlayTarget.Eporner -> target.title
+        is VideoPlayTarget.Local -> target.video.title
+    }
+    val thumbHint = when (target) {
+        is VideoPlayTarget.Pornhub -> target.thumbUrl
+        is VideoPlayTarget.Eporner -> target.thumbUrl
+        is VideoPlayTarget.Local -> target.video.thumbUrl
+    }
 
     var streams by remember { mutableStateOf<VideoStreams?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -84,30 +131,73 @@ fun VideoPlayerScreen(
     var selectedQualityIdx by remember { mutableIntStateOf(0) }
     var isFullscreen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(viewkey, reloadNonce) {
+    var showDownloadDialog by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadStatus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(target, reloadNonce) {
         error = null
         streams = null
-        runCatching { repo.resolveStreams(viewkey) }
-            .onSuccess {
-                streams = it
-                // Default to 720p (or highest <= 720p) for fast startup; user can switch to 1080p+ anytime.
-                val fastIdx = it.sources.indexOfFirst { s -> s.height <= 720 }
-                selectedQualityIdx = if (fastIdx >= 0) fastIdx else 0
-                if (it.sources.isEmpty()) error = "No playable video streams found."
+        when (target) {
+            is VideoPlayTarget.Local -> {
+                val uri = Uri.fromFile(File(target.video.filePath)).toString()
+                streams = VideoStreams(
+                    title = target.video.title,
+                    durationSeconds = 0,
+                    posterUrl = target.video.thumbUrl,
+                    sources = listOf(StreamSource("OFFLINE", 720, uri, isHls = false)),
+                )
+                selectedQualityIdx = 0
             }
-            .onFailure { error = it.message ?: "Failed to load stream" }
+            is VideoPlayTarget.Pornhub -> {
+                runCatching { phRepo.resolveStreams(target.viewkey) }
+                    .onSuccess {
+                        streams = it
+                        // Prefer progressive MP4 <= 720p or HLS <= 720p for fast, stall-free playback
+                        val fastIdx = it.sources.indexOfFirst { s -> !s.isHls && s.height <= 720 }
+                            .takeIf { idx -> idx >= 0 }
+                            ?: it.sources.indexOfFirst { s -> s.height <= 720 }.takeIf { idx -> idx >= 0 }
+                            ?: 0
+                        selectedQualityIdx = fastIdx
+                        if (it.sources.isEmpty()) error = "No playable video streams found."
+                    }
+                    .onFailure { error = it.message ?: "Failed to load stream" }
+            }
+            is VideoPlayTarget.Eporner -> {
+                runCatching { epRepo.resolveStreams(target.pageUrl, target.title) }
+                    .onSuccess {
+                        streams = it
+                        val fastIdx = it.sources.indexOfFirst { s -> s.height <= 720 }
+                        selectedQualityIdx = if (fastIdx >= 0) fastIdx else 0
+                        if (it.sources.isEmpty()) error = "No playable video streams found."
+                    }
+                    .onFailure { error = it.message ?: "Failed to load stream" }
+            }
+        }
     }
 
     val exoPlayer = remember {
-        val dsFactory = OkHttpDataSource.Factory(CyrozenHttp.client)
+        val referer = when (target) {
+            is VideoPlayTarget.Eporner -> "https://www.eporner.com/"
+            else -> "${CyrozenHttp.PH_BASE}/"
+        }
+        val httpFactory = OkHttpDataSource.Factory(CyrozenHttp.client)
             .setUserAgent(CyrozenHttp.USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Referer" to "${CyrozenHttp.PH_BASE}/"))
+            .setDefaultRequestProperties(mapOf("Referer" to referer))
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(10_000, 45_000, 800, 1_500)
+            .setBufferDurationsMs(20_000, 90_000, 500, 1_500)
+            .setBackBuffer(15_000, true)
             .build()
+        val trackSelector = DefaultTrackSelector(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+
         ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .build()
     }
 
@@ -155,6 +245,137 @@ fun VideoPlayerScreen(
         exoPlayer.playWhenReady = true
     }
 
+    if (showDownloadDialog && streams != null) {
+        val downloadable = streams!!.sources.firstOrNull { !it.isHls } ?: activeSource
+        Dialog(onDismissRequest = { if (!downloading) showDownloadDialog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(c.accent))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "DOWNLOAD VIDEO",
+                        fontFamily = DotoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        color = c.textPrimary,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = downloadable?.qualityLabel?.let { "Quality: $it MP4" } ?: "No MP4 stream available",
+                    fontFamily = MonoFont,
+                    fontSize = 11.sp,
+                    color = c.textSecondary,
+                )
+                if (downloading) {
+                    Spacer(Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { downloadProgress },
+                        color = c.accent,
+                        trackColor = c.border,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${(downloadProgress * 100).toInt()}%",
+                        fontFamily = MonoFont,
+                        fontSize = 11.sp,
+                        color = c.textPrimary,
+                    )
+                }
+                downloadStatus?.let { msg ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = msg,
+                        fontFamily = MonoFont,
+                        fontSize = 11.sp,
+                        color = c.accent,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                if (downloadable != null && !downloadable.isHls) {
+                    Button(
+                        enabled = !downloading,
+                        onClick = {
+                            downloading = true
+                            downloadProgress = 0f
+                            downloadStatus = null
+                            scope.launch {
+                                runCatching {
+                                    VideoDownloader.downloadToApp(
+                                        context = context,
+                                        id = targetId,
+                                        title = streams!!.title.ifBlank { titleHint },
+                                        url = downloadable.url,
+                                        thumbUrl = streams!!.posterUrl.ifBlank { thumbHint },
+                                        onProgress = { downloadProgress = it },
+                                    )
+                                }.onSuccess { saved ->
+                                    onSavedToApp(saved)
+                                    downloading = false
+                                    downloadStatus = "Saved inside app (Downloads tab)"
+                                }.onFailure {
+                                    downloading = false
+                                    downloadStatus = "Failed: ${it.message}"
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("SAVE IN APP (OFFLINE)", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        enabled = !downloading,
+                        onClick = {
+                            downloading = true
+                            downloadProgress = 0f
+                            downloadStatus = null
+                            scope.launch {
+                                runCatching {
+                                    VideoDownloader.downloadToPublicFile(
+                                        context = context,
+                                        title = streams!!.title.ifBlank { titleHint },
+                                        url = downloadable.url,
+                                        onProgress = { downloadProgress = it },
+                                    )
+                                }.onSuccess { path ->
+                                    downloading = false
+                                    downloadStatus = "Saved to $path"
+                                }.onFailure {
+                                    downloading = false
+                                    downloadStatus = "Failed: ${it.message}"
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("DOWNLOAD TO FILE", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = c.textPrimary)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    enabled = !downloading,
+                    onClick = { showDownloadDialog = false },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("CLOSE", fontFamily = DotoFont, fontSize = 12.sp, color = c.textSecondary)
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -180,8 +401,14 @@ fun VideoPlayerScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                streams?.let { s ->
-                    IconButton(onClick = { onToggleBookmark(s) }) {
+                if (target !is VideoPlayTarget.Local && streams != null) {
+                    IconButton(onClick = {
+                        downloadStatus = null
+                        showDownloadDialog = true
+                    }) {
+                        Icon(Icons.Outlined.Download, contentDescription = "Download", tint = Color.White)
+                    }
+                    IconButton(onClick = { onToggleBookmark(streams!!) }) {
                         Icon(
                             imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "Bookmark",
@@ -259,7 +486,7 @@ fun VideoPlayerScreen(
                 ) {
                     streams!!.sources.forEachIndexed { idx, src ->
                         NothingChip(
-                            label = "${src.qualityLabel}${if (src.isHls) " HLS" else " MP4"}",
+                            label = if (src.qualityLabel == "OFFLINE") "OFFLINE" else "${src.qualityLabel}${if (src.isHls) " HLS" else " MP4"}",
                             selected = idx == selectedQualityIdx,
                             onClick = { selectedQualityIdx = idx },
                             accentDot = true,

@@ -49,12 +49,15 @@ import com.enternalrev.cyrozen.core.update.AppUpdateInfo
 import com.enternalrev.cyrozen.core.update.UpdateChecker
 import com.enternalrev.cyrozen.data.manga.MangaItem
 import com.enternalrev.cyrozen.data.prefs.CyrozenPrefs
+import com.enternalrev.cyrozen.data.prefs.DownloadedVideo
 import com.enternalrev.cyrozen.data.prefs.SavedBookmark
 import com.enternalrev.cyrozen.ui.components.NothingTopBar
+import com.enternalrev.cyrozen.ui.player.VideoPlayTarget
 import com.enternalrev.cyrozen.ui.player.VideoPlayerScreen
 import com.enternalrev.cyrozen.ui.reader.ImageReaderScreen
 import com.enternalrev.cyrozen.ui.screens.DoujinDetailScreen
 import com.enternalrev.cyrozen.ui.screens.DoujinTab
+import com.enternalrev.cyrozen.ui.screens.EpornerTab
 import com.enternalrev.cyrozen.ui.screens.HentaiTab
 import com.enternalrev.cyrozen.ui.screens.LibraryScreen
 import com.enternalrev.cyrozen.ui.screens.MangaDetailScreen
@@ -67,13 +70,14 @@ import com.enternalrev.cyrozen.ui.theme.MonoFont
 
 enum class MainTab(val label: String) {
     VIDEOS("VIDEOS"),
+    EPORNER("EPORNER"),
     HENTAI("HENTAI"),
     MANGA("MANGA"),
     DOUJIN("DOUJIN"),
 }
 
 sealed interface OverlayRoute {
-    data class VideoPlayer(val viewkey: String, val title: String, val thumbUrl: String) : OverlayRoute
+    data class VideoPlayer(val target: VideoPlayTarget) : OverlayRoute
     data class MangaDetail(val manga: MangaItem) : OverlayRoute
     data class DoujinDetail(val galleryId: Int) : OverlayRoute
     data class Reader(val title: String, val pages: List<String>, val returnTo: OverlayRoute?) : OverlayRoute
@@ -89,15 +93,19 @@ class MainActivity : ComponentActivity() {
             val isDark by prefs.isDark.collectAsState()
             val verticalReader by prefs.verticalReader.collectAsState()
             val bookmarks by prefs.bookmarks.collectAsState()
+            val downloads by prefs.downloads.collectAsState()
 
             CyrozenTheme(isDark = isDark) {
                 CyrozenRoot(
                     isDark = isDark,
                     verticalReader = verticalReader,
                     bookmarks = bookmarks,
+                    downloads = downloads,
                     onToggleTheme = { prefs.toggleDark() },
                     onToggleVerticalReader = { prefs.setVerticalReader(it) },
                     onToggleBookmark = { prefs.toggleBookmark(it) },
+                    onAddDownload = { prefs.addDownload(it) },
+                    onRemoveDownload = { prefs.removeDownload(it) },
                 )
             }
         }
@@ -109,9 +117,12 @@ private fun CyrozenRoot(
     isDark: Boolean,
     verticalReader: Boolean,
     bookmarks: List<SavedBookmark>,
+    downloads: List<DownloadedVideo>,
     onToggleTheme: () -> Unit,
     onToggleVerticalReader: (Boolean) -> Unit,
     onToggleBookmark: (SavedBookmark) -> Unit,
+    onAddDownload: (DownloadedVideo) -> Unit,
+    onRemoveDownload: (DownloadedVideo) -> Unit,
 ) {
     val c = LocalNothingColors.current
     val context = LocalContext.current
@@ -150,160 +161,205 @@ private fun CyrozenRoot(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        when (val route = overlay) {
-            null -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    NothingTopBar(
-                        title = "CYROZEN",
-                        isDark = isDark,
-                        onToggleTheme = onToggleTheme,
-                        onToggleSearch = { showSearch = !showSearch },
-                        onOpenLibrary = { overlay = OverlayRoute.Library },
+        // Keep main tabs mounted underneath overlays so returning back never reloads lists or images
+        Column(modifier = Modifier.fillMaxSize()) {
+            NothingTopBar(
+                title = "CYROZEN",
+                isDark = isDark,
+                onToggleTheme = onToggleTheme,
+                onToggleSearch = { showSearch = !showSearch },
+                onOpenLibrary = { overlay = OverlayRoute.Library },
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when (activeTab) {
+                    MainTab.VIDEOS -> VideosTab(
+                        showSearch = showSearch,
+                        onOpenVideo = { v ->
+                            overlay = OverlayRoute.VideoPlayer(
+                                VideoPlayTarget.Pornhub(v.viewkey, v.title, v.thumbUrl)
+                            )
+                        },
                     )
-                    Box(modifier = Modifier.weight(1f)) {
-                        when (activeTab) {
-                            MainTab.VIDEOS -> VideosTab(
-                                showSearch = showSearch,
-                                onOpenVideo = { v ->
-                                    overlay = OverlayRoute.VideoPlayer(v.viewkey, v.title, v.thumbUrl)
-                                },
+                    MainTab.EPORNER -> EpornerTab(
+                        showSearch = showSearch,
+                        onOpenVideo = { v ->
+                            overlay = OverlayRoute.VideoPlayer(
+                                VideoPlayTarget.Eporner(v.id, v.url, v.title, v.thumbUrl)
                             )
-                            MainTab.HENTAI -> HentaiTab(
-                                showSearch = showSearch,
-                                onOpenVideo = { v ->
-                                    overlay = OverlayRoute.VideoPlayer(v.viewkey, v.title, v.thumbUrl)
-                                },
+                        },
+                    )
+                    MainTab.HENTAI -> HentaiTab(
+                        showSearch = showSearch,
+                        onOpenVideo = { v ->
+                            overlay = OverlayRoute.VideoPlayer(
+                                VideoPlayTarget.Pornhub(v.viewkey, v.title, v.thumbUrl)
                             )
-                            MainTab.MANGA -> MangaTab(
-                                showSearch = showSearch,
-                                onOpenManga = { m ->
-                                    overlay = OverlayRoute.MangaDetail(m)
-                                },
-                            )
-                            MainTab.DOUJIN -> DoujinTab(
-                                showSearch = showSearch,
-                                onOpenDoujin = { id ->
-                                    overlay = OverlayRoute.DoujinDetail(id)
-                                },
-                            )
-                        }
-                    }
-                    NothingBottomNav(
-                        activeTab = activeTab,
-                        onSelect = { activeTab = it },
+                        },
+                    )
+                    MainTab.MANGA -> MangaTab(
+                        showSearch = showSearch,
+                        onOpenManga = { m ->
+                            overlay = OverlayRoute.MangaDetail(m)
+                        },
+                    )
+                    MainTab.DOUJIN -> DoujinTab(
+                        showSearch = showSearch,
+                        onOpenDoujin = { id ->
+                            overlay = OverlayRoute.DoujinDetail(id)
+                        },
                     )
                 }
             }
+            NothingBottomNav(
+                activeTab = activeTab,
+                onSelect = { activeTab = it },
+            )
+        }
 
-            is OverlayRoute.VideoPlayer -> {
-                val bookmarked = bookmarks.any { it.kind == "video" && it.id == route.viewkey }
-                VideoPlayerScreen(
-                    viewkey = route.viewkey,
-                    titleHint = route.title,
-                    isBookmarked = bookmarked,
-                    onToggleBookmark = { streams ->
-                        onToggleBookmark(
-                            SavedBookmark(
-                                id = route.viewkey,
-                                kind = "video",
-                                title = streams.title.ifBlank { route.title },
-                                thumbUrl = streams.posterUrl.ifBlank { route.thumbUrl },
-                            )
-                        )
-                    },
-                    onBack = { overlay = null },
-                )
-            }
-
-            is OverlayRoute.MangaDetail -> {
-                val bookmarked = bookmarks.any { it.kind == "manga" && it.id == route.manga.id }
-                MangaDetailScreen(
-                    manga = route.manga,
-                    isBookmarked = bookmarked,
-                    onToggleBookmark = {
-                        onToggleBookmark(
-                            SavedBookmark(
-                                id = route.manga.id,
-                                kind = "manga",
-                                title = route.manga.title,
-                                thumbUrl = route.manga.coverUrl,
-                                subtitle = route.manga.typeLabel,
-                            )
-                        )
-                    },
-                    onReadChapter = { ch, pages ->
-                        overlay = OverlayRoute.Reader(
-                            title = "${route.manga.title} · ${ch.displayTitle}",
-                            pages = pages,
-                            returnTo = route,
-                        )
-                    },
-                    onBack = { overlay = null },
-                )
-            }
-
-            is OverlayRoute.DoujinDetail -> {
-                val idStr = route.galleryId.toString()
-                val bookmarked = bookmarks.any { it.kind == "doujin" && it.id == idStr }
-                DoujinDetailScreen(
-                    galleryId = route.galleryId,
-                    isBookmarked = bookmarked,
-                    onToggleBookmark = { detail ->
-                        onToggleBookmark(
-                            SavedBookmark(
-                                id = idStr,
-                                kind = "doujin",
-                                title = detail.title,
-                                thumbUrl = detail.coverUrl,
-                                subtitle = "#$idStr",
-                            )
-                        )
-                    },
-                    onRead = { detail ->
-                        overlay = OverlayRoute.Reader(
-                            title = detail.title,
-                            pages = detail.pages,
-                            returnTo = route,
-                        )
-                    },
-                    onBack = { overlay = null },
-                )
-            }
-
-            is OverlayRoute.Reader -> {
-                ImageReaderScreen(
-                    title = route.title,
-                    pages = route.pages,
-                    initialVertical = verticalReader,
-                    onBack = { overlay = route.returnTo },
-                )
-            }
-
-            OverlayRoute.Library -> {
-                LibraryScreen(
-                    bookmarks = bookmarks,
-                    verticalReader = verticalReader,
-                    onToggleVerticalReader = onToggleVerticalReader,
-                    onOpenBookmark = { bm ->
-                        when (bm.kind) {
-                            "video" -> overlay = OverlayRoute.VideoPlayer(bm.id, bm.title, bm.thumbUrl)
-                            "doujin" -> bm.id.toIntOrNull()?.let { overlay = OverlayRoute.DoujinDetail(it) }
-                            "manga" -> overlay = OverlayRoute.MangaDetail(
-                                MangaItem(
-                                    id = bm.id,
-                                    title = bm.title,
-                                    description = "",
-                                    coverUrl = bm.thumbUrl,
-                                    status = "",
-                                    originalLanguage = if (bm.subtitle == "MANHWA") "ko" else "ja",
-                                    tags = emptyList(),
-                                )
-                            )
+        overlay?.let { route ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(c.bg),
+            ) {
+                when (route) {
+                    is OverlayRoute.VideoPlayer -> {
+                        val (bmKind, bmId, bmSub) = when (val t = route.target) {
+                            is VideoPlayTarget.Pornhub -> Triple("video", t.viewkey, "")
+                            is VideoPlayTarget.Eporner -> Triple("eporner", t.id, t.pageUrl)
+                            is VideoPlayTarget.Local -> Triple("local", t.video.id, "")
                         }
-                    },
-                    onRemoveBookmark = onToggleBookmark,
-                    onBack = { overlay = null },
-                )
+                        val bookmarked = bookmarks.any { it.kind == bmKind && it.id == bmId }
+                        VideoPlayerScreen(
+                            target = route.target,
+                            isBookmarked = bookmarked,
+                            onToggleBookmark = { streams ->
+                                val title = when (val t = route.target) {
+                                    is VideoPlayTarget.Pornhub -> streams.title.ifBlank { t.title }
+                                    is VideoPlayTarget.Eporner -> streams.title.ifBlank { t.title }
+                                    is VideoPlayTarget.Local -> t.video.title
+                                }
+                                val thumb = when (val t = route.target) {
+                                    is VideoPlayTarget.Pornhub -> streams.posterUrl.ifBlank { t.thumbUrl }
+                                    is VideoPlayTarget.Eporner -> streams.posterUrl.ifBlank { t.thumbUrl }
+                                    is VideoPlayTarget.Local -> t.video.thumbUrl
+                                }
+                                onToggleBookmark(
+                                    SavedBookmark(
+                                        id = bmId,
+                                        kind = bmKind,
+                                        title = title,
+                                        thumbUrl = thumb,
+                                        subtitle = bmSub,
+                                    )
+                                )
+                            },
+                            onSavedToApp = onAddDownload,
+                            onBack = { overlay = null },
+                        )
+                    }
+
+                    is OverlayRoute.MangaDetail -> {
+                        val bookmarked = bookmarks.any { it.kind == "manga" && it.id == route.manga.id }
+                        MangaDetailScreen(
+                            manga = route.manga,
+                            isBookmarked = bookmarked,
+                            onToggleBookmark = {
+                                onToggleBookmark(
+                                    SavedBookmark(
+                                        id = route.manga.id,
+                                        kind = "manga",
+                                        title = route.manga.title,
+                                        thumbUrl = route.manga.coverUrl,
+                                        subtitle = route.manga.typeLabel,
+                                    )
+                                )
+                            },
+                            onReadChapter = { ch, pages ->
+                                overlay = OverlayRoute.Reader(
+                                    title = "${route.manga.title} · ${ch.displayTitle}",
+                                    pages = pages,
+                                    returnTo = route,
+                                )
+                            },
+                            onBack = { overlay = null },
+                        )
+                    }
+
+                    is OverlayRoute.DoujinDetail -> {
+                        val idStr = route.galleryId.toString()
+                        val bookmarked = bookmarks.any { it.kind == "doujin" && it.id == idStr }
+                        DoujinDetailScreen(
+                            galleryId = route.galleryId,
+                            isBookmarked = bookmarked,
+                            onToggleBookmark = { detail ->
+                                onToggleBookmark(
+                                    SavedBookmark(
+                                        id = idStr,
+                                        kind = "doujin",
+                                        title = detail.title,
+                                        thumbUrl = detail.coverUrl,
+                                        subtitle = "#$idStr",
+                                    )
+                                )
+                            },
+                            onRead = { detail ->
+                                overlay = OverlayRoute.Reader(
+                                    title = detail.title,
+                                    pages = detail.pages,
+                                    returnTo = route,
+                                )
+                            },
+                            onBack = { overlay = null },
+                        )
+                    }
+
+                    is OverlayRoute.Reader -> {
+                        ImageReaderScreen(
+                            title = route.title,
+                            pages = route.pages,
+                            initialVertical = verticalReader,
+                            onBack = { overlay = route.returnTo },
+                        )
+                    }
+
+                    OverlayRoute.Library -> {
+                        LibraryScreen(
+                            bookmarks = bookmarks,
+                            downloads = downloads,
+                            verticalReader = verticalReader,
+                            onToggleVerticalReader = onToggleVerticalReader,
+                            onOpenBookmark = { bm ->
+                                when (bm.kind) {
+                                    "video" -> overlay = OverlayRoute.VideoPlayer(
+                                        VideoPlayTarget.Pornhub(bm.id, bm.title, bm.thumbUrl)
+                                    )
+                                    "eporner" -> overlay = OverlayRoute.VideoPlayer(
+                                        VideoPlayTarget.Eporner(bm.id, bm.subtitle, bm.title, bm.thumbUrl)
+                                    )
+                                    "doujin" -> bm.id.toIntOrNull()?.let { overlay = OverlayRoute.DoujinDetail(it) }
+                                    "manga" -> overlay = OverlayRoute.MangaDetail(
+                                        MangaItem(
+                                            id = bm.id,
+                                            title = bm.title,
+                                            description = "",
+                                            coverUrl = bm.thumbUrl,
+                                            status = "",
+                                            originalLanguage = if (bm.subtitle == "MANHWA") "ko" else "ja",
+                                            tags = emptyList(),
+                                        )
+                                    )
+                                }
+                            },
+                            onRemoveBookmark = onToggleBookmark,
+                            onOpenDownload = { dl ->
+                                overlay = OverlayRoute.VideoPlayer(VideoPlayTarget.Local(dl))
+                            },
+                            onRemoveDownload = onRemoveDownload,
+                            onBack = { overlay = null },
+                        )
+                    }
+                }
             }
         }
     }
@@ -388,11 +444,11 @@ private fun NothingBottomNav(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(50))
             .background(c.surface)
             .border(1.dp, c.border, RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -403,14 +459,14 @@ private fun NothingBottomNav(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = tab.label,
                     fontFamily = DotoFont,
                     fontWeight = if (selected) FontWeight.Black else FontWeight.Medium,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.sp,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
                     color = if (selected) c.textPrimary else c.textSecondary,
                 )
                 Spacer(Modifier.height(3.dp))

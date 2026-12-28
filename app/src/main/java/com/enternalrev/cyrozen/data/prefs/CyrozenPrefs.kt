@@ -7,14 +7,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 
 @Serializable
 data class SavedBookmark(
     val id: String,
-    val kind: String, // "video", "hentai", "manga", "doujin"
+    val kind: String, // "video", "eporner", "manga", "doujin"
     val title: String,
     val thumbUrl: String,
     val subtitle: String = "",
+)
+
+@Serializable
+data class DownloadedVideo(
+    val id: String,
+    val title: String,
+    val filePath: String,
+    val thumbUrl: String = "",
+    val sizeBytes: Long = 0L,
 )
 
 class CyrozenPrefs(context: Context) {
@@ -29,6 +39,9 @@ class CyrozenPrefs(context: Context) {
 
     private val _bookmarks = MutableStateFlow(loadBookmarks())
     val bookmarks: StateFlow<List<SavedBookmark>> = _bookmarks.asStateFlow()
+
+    private val _downloads = MutableStateFlow(loadDownloads())
+    val downloads: StateFlow<List<DownloadedVideo>> = _downloads.asStateFlow()
 
     fun toggleDark() {
         val next = !_isDark.value
@@ -49,17 +62,36 @@ class CyrozenPrefs(context: Context) {
         prefs.edit().putString(KEY_BOOKMARKS, json.encodeToString(current)).apply()
     }
 
-    fun isBookmarked(kind: String, id: String): Boolean =
-        _bookmarks.value.any { it.kind == kind && it.id == id }
+    fun addDownload(video: DownloadedVideo) {
+        val current = _downloads.value.filterNot { it.id == video.id }.toMutableList()
+        current.add(0, video)
+        _downloads.value = current
+        prefs.edit().putString(KEY_DOWNLOADS, json.encodeToString(current)).apply()
+    }
+
+    fun removeDownload(video: DownloadedVideo) {
+        runCatching { File(video.filePath).delete() }
+        val current = _downloads.value.filterNot { it.id == video.id }
+        _downloads.value = current
+        prefs.edit().putString(KEY_DOWNLOADS, json.encodeToString(current)).apply()
+    }
 
     private fun loadBookmarks(): List<SavedBookmark> {
         val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<SavedBookmark>>(raw) }.getOrDefault(emptyList())
     }
 
+    private fun loadDownloads(): List<DownloadedVideo> {
+        val raw = prefs.getString(KEY_DOWNLOADS, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<DownloadedVideo>>(raw) }
+            .getOrDefault(emptyList())
+            .filter { File(it.filePath).exists() }
+    }
+
     private companion object {
         const val KEY_DARK = "dark_theme"
         const val KEY_VERTICAL = "vertical_reader"
         const val KEY_BOOKMARKS = "bookmarks_json"
+        const val KEY_DOWNLOADS = "downloads_json"
     }
 }

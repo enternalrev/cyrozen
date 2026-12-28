@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.enternalrev.cyrozen.data.prefs.DownloadedVideo
 import com.enternalrev.cyrozen.data.prefs.SavedBookmark
 import com.enternalrev.cyrozen.ui.theme.DotoFont
 import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
@@ -44,10 +45,13 @@ import com.enternalrev.cyrozen.ui.theme.MonoFont
 @Composable
 fun LibraryScreen(
     bookmarks: List<SavedBookmark>,
+    downloads: List<DownloadedVideo>,
     verticalReader: Boolean,
     onToggleVerticalReader: (Boolean) -> Unit,
     onOpenBookmark: (SavedBookmark) -> Unit,
     onRemoveBookmark: (SavedBookmark) -> Unit,
+    onOpenDownload: (DownloadedVideo) -> Unit,
+    onRemoveDownload: (DownloadedVideo) -> Unit,
     onBack: () -> Unit,
 ) {
     val c = LocalNothingColors.current
@@ -67,7 +71,7 @@ fun LibraryScreen(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.textPrimary)
             }
             Text(
-                text = "SAVED & SETTINGS",
+                text = "DOWNLOADS & SAVED",
                 fontFamily = DotoFont,
                 fontWeight = FontWeight.Black,
                 fontSize = 15.sp,
@@ -109,20 +113,10 @@ fun LibraryScreen(
             )
         }
 
-        Text(
-            text = "BOOKMARKS (${bookmarks.size})",
-            fontFamily = DotoFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 1.2.sp,
-            color = c.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        )
-
-        if (bookmarks.isEmpty()) {
+        if (downloads.isEmpty() && bookmarks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NO SAVED ITEMS YET",
+                    text = "NO DOWNLOADS OR SAVED ITEMS",
                     fontFamily = DotoFont,
                     fontSize = 13.sp,
                     color = c.textSecondary,
@@ -130,50 +124,121 @@ fun LibraryScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(bookmarks, key = { "${it.kind}:${it.id}" }) { bm ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.surface)
-                            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-                            .clickable { onOpenBookmark(bm) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AsyncImage(
-                            model = bm.thumbUrl,
-                            contentDescription = bm.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 56.dp, height = 72.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                if (downloads.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "OFFLINE DOWNLOADS (${downloads.size})",
+                            fontFamily = DotoFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.2.sp,
+                            color = c.textSecondary,
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = bm.kind.uppercase(),
-                                fontFamily = DotoFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = c.accent,
+                    }
+                    items(downloads, key = { "dl:${it.id}" }) { dl ->
+                        val mb = dl.sizeBytes / (1024.0 * 1024.0)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                                .clickable { onOpenDownload(dl) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = dl.thumbUrl,
+                                contentDescription = dl.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 76.dp, height = 52.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(c.card),
                             )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = bm.title,
-                                fontFamily = MonoFont,
-                                fontSize = 12.sp,
-                                color = c.textPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "OFFLINE · ${String.format("%.1f MB", mb)}",
+                                    fontFamily = DotoFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = c.accent,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = dl.title,
+                                    fontFamily = MonoFont,
+                                    fontSize = 12.sp,
+                                    color = c.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onRemoveDownload(dl) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = c.textSecondary)
+                            }
                         }
-                        IconButton(onClick = { onRemoveBookmark(bm) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", tint = c.textSecondary)
+                    }
+                }
+
+                if (bookmarks.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "BOOKMARKS (${bookmarks.size})",
+                            fontFamily = DotoFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.2.sp,
+                            color = c.textSecondary,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    items(bookmarks, key = { "${it.kind}:${it.id}" }) { bm ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                                .clickable { onOpenBookmark(bm) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = bm.thumbUrl,
+                                contentDescription = bm.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 56.dp, height = 72.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = bm.kind.uppercase(),
+                                    fontFamily = DotoFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = c.accent,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = bm.title,
+                                    fontFamily = MonoFont,
+                                    fontSize = 12.sp,
+                                    color = c.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onRemoveBookmark(bm) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", tint = c.textSecondary)
+                            }
                         }
                     }
                 }

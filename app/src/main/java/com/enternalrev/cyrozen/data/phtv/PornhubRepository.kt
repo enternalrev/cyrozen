@@ -38,8 +38,9 @@ class PornhubRepository {
                     }
                 }
         }
+        // Prefer progressive MP4 when available (fast seeking, no HLS segment stalls), then HLS
         sources = sources.sortedWith(
-            compareByDescending<StreamSource> { it.isHls }.thenByDescending { it.height }
+            compareBy<StreamSource> { it.isHls }.thenByDescending { it.height }
         )
         parsed.streams.copy(sources = sources)
     }

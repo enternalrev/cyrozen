@@ -36,8 +36,8 @@ object CyrozenHttp {
         .dispatcher(dispatcher)
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .cookieJar(cookieJar)
-        .connectTimeout(Duration.ofSeconds(12))
-        .readTimeout(Duration.ofSeconds(20))
+        .connectTimeout(Duration.ofSeconds(15))
+        .readTimeout(Duration.ofSeconds(35))
         .followRedirects(true)
         .addInterceptor(HeaderInterceptor())
         .build()
@@ -98,6 +98,8 @@ private class HeaderInterceptor : Interceptor {
         }
         if (original.header("Referer") == null && host.contains("pornhub")) {
             b.header("Referer", "${CyrozenHttp.PH_BASE}/")
+        } else if (original.header("Referer") == null && host.contains("eporner")) {
+            b.header("Referer", "https://www.eporner.com/")
         } else if (original.header("Referer") == null && host.contains("nhentai")) {
             b.header("Referer", "${CyrozenHttp.NH_BASE}/")
         }
