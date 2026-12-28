@@ -50,15 +50,18 @@ object MovieCategories {
 class MovieBoxRepository {
 
     private val hosts = listOf(
+        "https://api7.aoneroom.com",
         "https://api6.aoneroom.com",
         "https://apig.inmoviebox.com",
         "https://api5.aoneroom.com",
         "https://api4.aoneroom.com",
         "https://api4sg.aoneroom.com",
         "https://api3.aoneroom.com",
-        "https://api6sg.aoneroom.com",
         "https://api.inmoviebox.com",
     )
+
+    private val clientVersionName = "4.0.05.1217.02"
+    private val clientVersionCode = 50020142
 
     private val secretBytes = Base64.decode("76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O", Base64.DEFAULT)
     private val certSha = "03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410"
@@ -75,9 +78,13 @@ class MovieBoxRepository {
                 parseItems(res.optJSONObject("data")?.optJSONArray("items"))
             }
             category == "movie" || category == "tv" -> {
-                val res = request("POST", "/wefeed-mobile-bff/subject-api/genre-top", body = """{"type":"$category","page":$page,"perPage":24}""")
+                val res = request("POST", "/wefeed-mobile-bff/subject-api/genre-top", body = """{"type":"$category","page":$page,"perPage":20}""")
                 val data = res.optJSONObject("data")
-                parseItems(data?.optJSONArray("items") ?: data?.optJSONArray("subjectList"))
+                parseItems(
+                    data?.optJSONArray("list")
+                        ?: data?.optJSONArray("items")
+                        ?: data?.optJSONArray("subjectList"),
+                )
             }
             category.startsWith("q:") -> search(category.removePrefix("q:"), page)
             else -> search(category, page)
@@ -89,8 +96,8 @@ class MovieBoxRepository {
         val payload = JSONObject().apply {
             put("keyword", keyword)
             put("page", page)
-            put("perPage", 24)
-            put("pageSize", 24)
+            put("perPage", 20)
+            put("pageSize", 20)
             put("subjectType", 0)
             put("type", 0)
             put("q", keyword)
@@ -112,45 +119,98 @@ class MovieBoxRepository {
         ensureToken()
         val se = if (isSeries) 1 else 0
         val ep = if (isSeries) 1 else 0
-        var res = runCatching {
-            request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"))
-        }.getOrElse {
-            request("GET", "/wefeed-mobile-bff/subject-api/play-info/v2", params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"))
-        }
-        var data = res.optJSONObject("data")
-        var streamsArr = data?.optJSONArray("streams") ?: data?.optJSONArray("streamList")
-        if ((streamsArr == null || streamsArr.length() == 0) && !isSeries) {
-            res = runCatching {
-                request("GET", "/wefeed-mobile-bff/subject-api/play-info", params = mapOf("subjectId" to subjectId, "se" to "1", "ep" to "1"))
-            }.getOrDefault(res)
-            data = res.optJSONObject("data")
-            streamsArr = data?.optJSONArray("streams") ?: data?.optJSONArray("streamList")
+        var data: JSONObject? = null
+        val sources = mutableListOf<StreamSource>()
+
+        fun collect(path: String, s: Int, e: Int) {
+            if (sources.isNotEmpty()) return
+            val res = runCatching {
+                request("GET", path, params = mapOf("subjectId" to subjectId, "se" to "$s", "ep" to "$e"))
+            }.getOrNull() ?: return
+            if (res.optInt("code", 0) != 0) return
+            val d = res.optJSONObject("data") ?: return
+            data = d
+            sources += parseStreams(d)
         }
 
-        val sources = mutableListOf<StreamSource>()
-        if (streamsArr != null) {
-            for (i in 0 until streamsArr.length()) {
-                val s = streamsArr.optJSONObject(i) ?: continue
-                val url = s.optString("url")
-                if (url.isBlank()) continue
-                val fmt = s.optString("format", "MP4")
-                val resStr = s.optString("resolutions", "720")
-                val maxH = resStr.split(",").mapNotNull { it.trim().toIntOrNull() }.maxOrNull() ?: 720
-                sources += StreamSource(
-                    qualityLabel = "${maxH}p",
-                    height = maxH,
-                    url = url,
-                    isHls = fmt.equals("HLS", ignoreCase = true) || url.contains(".m3u8"),
+        // New MovieBox 4.0.05 client uses play-info/v2; keep v1 as fallback.
+        collect("/wefeed-mobile-bff/subject-api/play-info/v2", se, ep)
+        collect("/wefeed-mobile-bff/subject-api/play-info", se, ep)
+        if (!isSeries && sources.isEmpty()) {
+            collect("/wefeed-mobile-bff/subject-api/play-info/v2", 1, 1)
+            collect("/wefeed-mobile-bff/subject-api/play-info", 1, 1)
+        }
+
+        // Last resort: episode resource list endpoint.
+        if (sources.isEmpty()) {
+            val res = runCatching {
+                request(
+                    "GET",
+                    "/wefeed-mobile-bff/subject-api/resource/v2",
+                    params = mapOf("subjectId" to subjectId, "se" to "$se", "ep" to "$ep"),
                 )
+            }.getOrNull()
+            val d = res?.optJSONObject("data")
+            if (d != null) {
+                if (data == null) data = d
+                val list = d.optJSONArray("list")
+                if (list != null) {
+                    for (i in 0 until list.length()) {
+                        val obj = list.optJSONObject(i) ?: continue
+                        if (obj.has("se") && obj.optInt("se") != se) continue
+                        if (obj.has("ep") && obj.optInt("ep") != ep) continue
+                        val url = obj.optString("resourceLink").ifBlank { obj.optString("url") }
+                        if (url.isBlank()) continue
+                        val h = obj.optInt("resolution", 0).takeIf { it > 0 }
+                            ?: obj.optString("resolutions").split(",").mapNotNull { it.trim().toIntOrNull() }.maxOrNull()
+                            ?: 720
+                        val fmt = obj.optString("format", obj.optString("codecName", "MP4"))
+                        sources += StreamSource(
+                            qualityLabel = "${h}p",
+                            height = h,
+                            url = url,
+                            isHls = fmt.equals("HLS", ignoreCase = true) || url.contains(".m3u8"),
+                        )
+                    }
+                }
             }
         }
 
+        if (sources.isEmpty()) {
+            val msg = data?.optString("message").orEmpty()
+            throw IllegalStateException(msg.ifBlank { "No playable video streams found." })
+        }
+
         VideoStreams(
-            title = data?.optString("title")?.ifBlank { titleHint } ?: titleHint,
+            title = data?.optString("title")?.ifBlank { titleHint }
+                ?: data?.optString("subjectTitle")?.ifBlank { titleHint }
+                ?: titleHint,
             durationSeconds = 0,
             posterUrl = "",
             sources = sources.distinctBy { it.url }.sortedWith(compareBy<StreamSource> { it.isHls }.thenByDescending { it.height }),
         )
+    }
+
+    private fun parseStreams(data: JSONObject): List<StreamSource> {
+        val arr = data.optJSONArray("streams") ?: data.optJSONArray("streamList") ?: return emptyList()
+        val out = mutableListOf<StreamSource>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val url = s.optString("url").ifBlank { s.optString("resourceLink") }
+            if (url.isBlank()) continue
+            val fmt = s.optString("format", "MP4")
+            val resStr = s.optString("resolutions")
+            val maxH = resStr.split(",").mapNotNull { it.trim().toIntOrNull() }.maxOrNull()
+                ?: s.optInt("resolution", 0).takeIf { it > 0 }
+                ?: 720
+            out += StreamSource(
+                qualityLabel = "${maxH}p",
+                height = maxH,
+                url = url,
+                isHls = fmt.equals("HLS", ignoreCase = true) || url.contains(".m3u8"),
+            )
+        }
+        return out
     }
 
     private fun ensureToken() {
@@ -158,6 +218,7 @@ class MovieBoxRepository {
         val res = request("POST", "/wefeed-mobile-bff/user-api/visitor-login", body = "{}", skipToken = true)
         val tok = res.optJSONObject("data")?.optString("token").orEmpty()
         if (tok.isNotBlank()) cachedToken = tok
+        else throw IllegalStateException(res.optString("message").ifBlank { "MovieBox login failed" })
     }
 
     private fun request(
@@ -228,8 +289,8 @@ class MovieBoxRepository {
         val build = "$stamp.${md5Hex((certSha + "oneroom" + stamp).toByteArray(Charsets.UTF_8))}"
         val cinfo = JSONObject().apply {
             put("package_name", "com.community.oneroom")
-            put("version_name", "4.0.03.0930.03")
-            put("version_code", 50020132)
+            put("version_name", clientVersionName)
+            put("version_code", clientVersionCode)
             put("os", "android")
             put("os_version", "13")
             put("device_id", "0123456789abcdef0123456789abcdef")
@@ -239,11 +300,11 @@ class MovieBoxRepository {
 
         val reqBuilder = Request.Builder()
             .url("$base$path?$encodedQs")
-            .header("User-Agent", "com.community.oneroom/50020132 (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)")
+            .header("User-Agent", "com.community.oneroom/$clientVersionCode (Linux; U; Android 13; en_US; 23078RKD5C; Build/TQ2A.230405.003; Cronet/135.0.7012.3)")
             .header("Accept", "application/json")
             .header("Content-Type", "application/json;charset=UTF-8")
             .header("Referer", "$base/")
-            .header("X-M-Version", "4.0.03.0930.03")
+            .header("X-M-Version", clientVersionName)
             .header("X-Sign-Version", "2.0")
             .header("X-Client-Token", "$ts,${md5Hex(ts.toString().reversed().toByteArray(Charsets.UTF_8))}")
             .header("X-Client-Build", build)
@@ -284,7 +345,8 @@ class MovieBoxRepository {
         if (arr == null) return emptyList()
         val out = ArrayList<MovieItem>(arr.length())
         for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
+            val raw = arr.optJSONObject(i) ?: continue
+            val obj = raw.optJSONObject("info") ?: raw
             val id = obj.optString("subjectId")
             val title = obj.optString("title")
             if (id.isBlank() || title.isBlank()) continue
