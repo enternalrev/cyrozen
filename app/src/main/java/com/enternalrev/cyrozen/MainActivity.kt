@@ -74,7 +74,6 @@ import com.enternalrev.cyrozen.ui.screens.HentaiTab
 import com.enternalrev.cyrozen.ui.screens.LibraryScreen
 import com.enternalrev.cyrozen.ui.screens.MangaDetailScreen
 import com.enternalrev.cyrozen.ui.screens.MangaTab
-import com.enternalrev.cyrozen.ui.screens.MoviesTab
 import com.enternalrev.cyrozen.ui.screens.VideosTab
 import com.enternalrev.cyrozen.ui.theme.CyrozenTheme
 import com.enternalrev.cyrozen.ui.theme.DotoFont
@@ -82,11 +81,10 @@ import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
 import com.enternalrev.cyrozen.ui.theme.MonoFont
 
 enum class MainTab(val label: String, val isSafe: Boolean) {
-    MOVIES("MOVIES", true),
-    MANGA("MANGA", true),
     VIDEOS("VIDEOS", false),
     EPORNER("EPORNER", false),
     HENTAI("HENTAI", false),
+    MANGA("MANGA", true),
     DOUJIN("DOUJIN", false),
 }
 
@@ -148,14 +146,14 @@ private fun CyrozenRoot(
     val visibleTabs = remember(safeMode) {
         if (safeMode) MainTab.entries.filter { it.isSafe } else MainTab.entries.toList()
     }
-    var activeTab by remember { mutableStateOf(if (safeMode) MainTab.MOVIES else MainTab.VIDEOS) }
+    var activeTab by remember { mutableStateOf(if (safeMode) MainTab.MANGA else MainTab.VIDEOS) }
     var showSearch by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<OverlayRoute?>(null) }
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
     LaunchedEffect(safeMode) {
         if (safeMode && !activeTab.isSafe) {
-            activeTab = MainTab.MOVIES
+            activeTab = MainTab.MANGA
         }
     }
 
@@ -209,26 +207,6 @@ private fun CyrozenRoot(
                     label = "tabTransition",
                 ) { tab ->
                     when (tab) {
-                        MainTab.MOVIES -> MoviesTab(
-                            showSearch = showSearch,
-                            onOpenMovie = { m ->
-                                overlay = OverlayRoute.VideoPlayer(
-                                    VideoPlayTarget.MovieBox(
-                                        subjectId = m.subjectId,
-                                        title = m.title,
-                                        thumbUrl = m.coverUrl,
-                                        isSeries = m.subjectType == 2,
-                                    )
-                                )
-                            },
-                        )
-                        MainTab.MANGA -> MangaTab(
-                            showSearch = showSearch,
-                            safeOnly = safeMode,
-                            onOpenManga = { m ->
-                                overlay = OverlayRoute.MangaDetail(m)
-                            },
-                        )
                         MainTab.VIDEOS -> VideosTab(
                             showSearch = showSearch,
                             onOpenVideo = { v ->
@@ -249,8 +227,15 @@ private fun CyrozenRoot(
                             showSearch = showSearch,
                             onOpenVideo = { v ->
                                 overlay = OverlayRoute.VideoPlayer(
-                                    VideoPlayTarget.Pornhub(v.viewkey, v.title, v.thumbUrl)
+                                    VideoPlayTarget.Hentaiser(v.gid, v.title, v.coverUrl)
                                 )
+                            },
+                        )
+                        MainTab.MANGA -> MangaTab(
+                            showSearch = showSearch,
+                            safeOnly = safeMode,
+                            onOpenManga = { m ->
+                                overlay = OverlayRoute.MangaDetail(m)
                             },
                         )
                         MainTab.DOUJIN -> DoujinTab(
@@ -285,7 +270,7 @@ private fun CyrozenRoot(
                             val (bmKind, bmId, bmSub) = when (val t = route.target) {
                                 is VideoPlayTarget.Pornhub -> Triple("video", t.viewkey, "")
                                 is VideoPlayTarget.Eporner -> Triple("eporner", t.id, t.pageUrl)
-                                is VideoPlayTarget.MovieBox -> Triple("movie", t.subjectId, if (t.isSeries) "series" else "movie")
+                                is VideoPlayTarget.Hentaiser -> Triple("hentai", t.gid, "")
                                 is VideoPlayTarget.Local -> Triple("local", t.video.id, "")
                             }
                             val bookmarked = bookmarks.any { it.kind == bmKind && it.id == bmId }
@@ -296,13 +281,13 @@ private fun CyrozenRoot(
                                     val title = when (val t = route.target) {
                                         is VideoPlayTarget.Pornhub -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Eporner -> streams.title.ifBlank { t.title }
-                                        is VideoPlayTarget.MovieBox -> streams.title.ifBlank { t.title }
+                                        is VideoPlayTarget.Hentaiser -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Local -> t.video.title
                                     }
                                     val thumb = when (val t = route.target) {
                                         is VideoPlayTarget.Pornhub -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Eporner -> streams.posterUrl.ifBlank { t.thumbUrl }
-                                        is VideoPlayTarget.MovieBox -> streams.posterUrl.ifBlank { t.thumbUrl }
+                                        is VideoPlayTarget.Hentaiser -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Local -> t.video.thumbUrl
                                     }
                                     onToggleBookmark(
@@ -394,8 +379,8 @@ private fun CyrozenRoot(
                                 onToggleVerticalReader = onToggleVerticalReader,
                                 onOpenBookmark = { bm ->
                                     when (bm.kind) {
-                                        "movie" -> overlay = OverlayRoute.VideoPlayer(
-                                            VideoPlayTarget.MovieBox(bm.id, bm.title, bm.thumbUrl, bm.subtitle == "series")
+                                        "hentai" -> overlay = OverlayRoute.VideoPlayer(
+                                            VideoPlayTarget.Hentaiser(bm.id, bm.title, bm.thumbUrl)
                                         )
                                         "video" -> overlay = OverlayRoute.VideoPlayer(
                                             VideoPlayTarget.Pornhub(bm.id, bm.title, bm.thumbUrl)

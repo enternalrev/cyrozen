@@ -74,7 +74,7 @@ import androidx.media3.ui.PlayerView
 import com.enternalrev.cyrozen.core.download.VideoDownloader
 import com.enternalrev.cyrozen.core.network.CyrozenHttp
 import com.enternalrev.cyrozen.data.eporner.EpornerRepository
-import com.enternalrev.cyrozen.data.movies.MovieBoxRepository
+import com.enternalrev.cyrozen.data.hentaiser.HentaiserRepository
 import com.enternalrev.cyrozen.data.phtv.PornhubRepository
 import com.enternalrev.cyrozen.data.phtv.StreamSource
 import com.enternalrev.cyrozen.data.phtv.VideoStreams
@@ -91,7 +91,7 @@ import java.io.File
 sealed interface VideoPlayTarget {
     data class Pornhub(val viewkey: String, val title: String, val thumbUrl: String) : VideoPlayTarget
     data class Eporner(val id: String, val pageUrl: String, val title: String, val thumbUrl: String) : VideoPlayTarget
-    data class MovieBox(val subjectId: String, val title: String, val thumbUrl: String, val isSeries: Boolean) : VideoPlayTarget
+    data class Hentaiser(val gid: String, val title: String, val thumbUrl: String) : VideoPlayTarget
     data class Local(val video: DownloadedVideo) : VideoPlayTarget
 }
 
@@ -110,24 +110,24 @@ fun VideoPlayerScreen(
     val scope = rememberCoroutineScope()
     val phRepo = remember { PornhubRepository() }
     val epRepo = remember { EpornerRepository() }
-    val mbRepo = remember { MovieBoxRepository() }
+    val htRepo = remember { HentaiserRepository() }
 
     val targetId = when (target) {
         is VideoPlayTarget.Pornhub -> target.viewkey
         is VideoPlayTarget.Eporner -> target.id
-        is VideoPlayTarget.MovieBox -> target.subjectId
+        is VideoPlayTarget.Hentaiser -> target.gid
         is VideoPlayTarget.Local -> target.video.id
     }
     val titleHint = when (target) {
         is VideoPlayTarget.Pornhub -> target.title
         is VideoPlayTarget.Eporner -> target.title
-        is VideoPlayTarget.MovieBox -> target.title
+        is VideoPlayTarget.Hentaiser -> target.title
         is VideoPlayTarget.Local -> target.video.title
     }
     val thumbHint = when (target) {
         is VideoPlayTarget.Pornhub -> target.thumbUrl
         is VideoPlayTarget.Eporner -> target.thumbUrl
-        is VideoPlayTarget.MovieBox -> target.thumbUrl
+        is VideoPlayTarget.Hentaiser -> target.thumbUrl
         is VideoPlayTarget.Local -> target.video.thumbUrl
     }
 
@@ -180,15 +180,15 @@ fun VideoPlayerScreen(
                     }
                     .onFailure { error = it.message ?: "Failed to load stream" }
             }
-            is VideoPlayTarget.MovieBox -> {
-                runCatching { mbRepo.resolveStreams(target.subjectId, target.title, target.isSeries) }
+            is VideoPlayTarget.Hentaiser -> {
+                runCatching { htRepo.resolveStreams(target.gid, target.title) }
                     .onSuccess {
                         streams = it
                         val fastIdx = it.sources.indexOfFirst { s -> s.height <= 720 }
                         selectedQualityIdx = if (fastIdx >= 0) fastIdx else 0
-                        if (it.sources.isEmpty()) error = "No playable video streams found."
+                        if (it.sources.isEmpty()) error = "No playable hentai streams found."
                     }
-                    .onFailure { error = it.message ?: "Failed to load movie stream" }
+                    .onFailure { error = it.message ?: "Failed to load hentai stream" }
             }
         }
     }
@@ -196,6 +196,7 @@ fun VideoPlayerScreen(
     val exoPlayer = remember {
         val referer = when (target) {
             is VideoPlayTarget.Eporner -> "https://www.eporner.com/"
+            is VideoPlayTarget.Hentaiser -> "https://www.hentaiser.app/"
             else -> "${CyrozenHttp.PH_BASE}/"
         }
         val httpFactory = OkHttpDataSource.Factory(CyrozenHttp.client)

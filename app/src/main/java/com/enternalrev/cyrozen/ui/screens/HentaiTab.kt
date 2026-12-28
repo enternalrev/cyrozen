@@ -1,5 +1,10 @@
 package com.enternalrev.cyrozen.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,11 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.enternalrev.cyrozen.data.phtv.PornhubRepository
-import com.enternalrev.cyrozen.data.phtv.VideoCategories
-import com.enternalrev.cyrozen.data.phtv.VideoItem
-import com.enternalrev.cyrozen.data.phtv.VideoOrientation
-import com.enternalrev.cyrozen.data.phtv.VideoSort
+import com.enternalrev.cyrozen.data.hentaiser.HentaiserRepository
+import com.enternalrev.cyrozen.data.hentaiser.HentaiserSort
+import com.enternalrev.cyrozen.data.hentaiser.HentaiserTags
+import com.enternalrev.cyrozen.data.hentaiser.HentaiserVideo
 import com.enternalrev.cyrozen.ui.components.NothingChip
 import com.enternalrev.cyrozen.ui.components.NothingErrorState
 import com.enternalrev.cyrozen.ui.components.NothingLoadingState
@@ -42,18 +46,18 @@ import kotlinx.coroutines.launch
 @Composable
 fun HentaiTab(
     showSearch: Boolean,
-    onOpenVideo: (VideoItem) -> Unit,
+    onOpenVideo: (HentaiserVideo) -> Unit,
 ) {
-    val repo = remember { PornhubRepository() }
+    val repo = remember { HentaiserRepository() }
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
-    var sort by remember { mutableStateOf(VideoSort.HOT) }
-    var selectedTagQuery by remember { mutableStateOf("hentai") }
+    var sort by remember { mutableStateOf(HentaiserSort.HOT) }
+    var selectedTag by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
 
-    var items by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var items by remember { mutableStateOf<List<HentaiserVideo>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -71,13 +75,10 @@ fun HentaiTab(
             }
             val targetPage = if (reset) 1 else page + 1
             runCatching {
-                when {
-                    activeQuery.isNotBlank() -> repo.search(VideoOrientation.STRAIGHT, "hentai $activeQuery", targetPage)
-                    selectedTagQuery == "hentai" -> repo.category(VideoOrientation.STRAIGHT, "36", targetPage, sort)
-                    else -> repo.search(VideoOrientation.STRAIGHT, selectedTagQuery, targetPage)
-                }
+                if (activeQuery.isNotBlank()) repo.search(activeQuery, targetPage)
+                else repo.browse(sort, selectedTag, targetPage)
             }.onSuccess { list ->
-                items = if (reset) list else (items + list).distinctBy { it.viewkey }
+                items = if (reset) list else (items + list).distinctBy { it.gid }
                 page = targetPage
                 loading = false
                 loadingMore = false
@@ -89,7 +90,7 @@ fun HentaiTab(
         }
     }
 
-    LaunchedEffect(sort, selectedTagQuery, activeQuery) {
+    LaunchedEffect(sort, selectedTag, activeQuery) {
         load(reset = true)
     }
 
@@ -104,7 +105,11 @@ fun HentaiTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (showSearch) {
+        AnimatedVisibility(
+            visible = showSearch,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
             NothingSearchBar(
                 query = query,
                 placeholder = "Search hentai...",
@@ -124,18 +129,29 @@ fun HentaiTab(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            VideoSort.entries.forEach { s ->
+            HentaiserSort.entries.forEach { s ->
                 NothingChip(
                     label = s.label,
-                    selected = sort == s && selectedTagQuery == "hentai" && activeQuery.isBlank(),
+                    selected = sort == s && selectedTag.isBlank() && activeQuery.isBlank(),
                     onClick = {
                         activeQuery = ""
-                        selectedTagQuery = "hentai"
+                        selectedTag = ""
                         sort = s
                     },
                     accentDot = true,
                 )
             }
+            NothingChip(
+                label = "RANDOM",
+                selected = false,
+                onClick = {
+                    scope.launch {
+                        runCatching { repo.random() }.onSuccess { v ->
+                            if (v != null) onOpenVideo(v)
+                        }
+                    }
+                },
+            )
         }
 
         Row(
@@ -145,13 +161,13 @@ fun HentaiTab(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            VideoCategories.HENTAI_TAGS.forEach { (label, tagQuery) ->
+            HentaiserTags.PRESETS.forEach { (label, slug) ->
                 NothingChip(
                     label = label,
-                    selected = selectedTagQuery == tagQuery && activeQuery.isBlank(),
+                    selected = selectedTag == slug && activeQuery.isBlank(),
                     onClick = {
                         activeQuery = ""
-                        selectedTagQuery = tagQuery
+                        selectedTag = slug
                     },
                 )
             }
@@ -171,12 +187,13 @@ fun HentaiTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(items, key = { idx, v -> "${v.viewkey}_$idx" }) { _, video ->
+                    itemsIndexed(items, key = { idx, v -> "${v.gid}_$idx" }) { _, video ->
+                        val rate = video.rating.takeIf { it.isNotBlank() }?.let { "★$it" }.orEmpty()
                         NothingVideoCard(
                             title = video.title,
-                            thumbUrl = video.thumbUrl,
-                            badge = video.durationText,
-                            meta = listOf(video.viewsText, video.ratingText).filter { it.isNotBlank() }.joinToString(" · "),
+                            thumbUrl = video.coverUrl,
+                            badge = "HD",
+                            meta = listOf(video.viewsText, rate).filter { it.isNotBlank() }.joinToString(" · "),
                             onClick = { onOpenVideo(video) },
                         )
                     }

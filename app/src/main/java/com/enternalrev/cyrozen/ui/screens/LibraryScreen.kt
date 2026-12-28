@@ -58,7 +58,7 @@ fun LibraryScreen(
 ) {
     val c = LocalNothingColors.current
     val visibleBookmarks = if (safeMode) {
-        bookmarks.filter { it.kind == "movie" || it.kind == "manga" }
+        bookmarks.filter { it.kind == "manga" }
     } else {
         bookmarks
     }
@@ -107,7 +107,7 @@ fun LibraryScreen(
                     color = c.textPrimary,
                 )
                 Text(
-                    text = if (safeMode) "Only Movies & Safe Manga visible" else "All sections unlocked",
+                    text = if (safeMode) "Only Safe Manga visible" else "All sections unlocked",
                     fontFamily = MonoFont,
                     fontSize = 11.sp,
                     color = c.textSecondary,
