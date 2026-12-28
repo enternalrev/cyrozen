@@ -1,5 +1,7 @@
 package com.enternalrev.cyrozen
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,10 +22,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.enternalrev.cyrozen.core.update.AppUpdateInfo
+import com.enternalrev.cyrozen.core.update.UpdateChecker
 import com.enternalrev.cyrozen.data.manga.MangaItem
 import com.enternalrev.cyrozen.data.prefs.CyrozenPrefs
 import com.enternalrev.cyrozen.data.prefs.SavedBookmark
@@ -51,6 +63,7 @@ import com.enternalrev.cyrozen.ui.screens.VideosTab
 import com.enternalrev.cyrozen.ui.theme.CyrozenTheme
 import com.enternalrev.cyrozen.ui.theme.DotoFont
 import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
+import com.enternalrev.cyrozen.ui.theme.MonoFont
 
 enum class MainTab(val label: String) {
     VIDEOS("VIDEOS"),
@@ -101,9 +114,27 @@ private fun CyrozenRoot(
     onToggleBookmark: (SavedBookmark) -> Unit,
 ) {
     val c = LocalNothingColors.current
+    val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.VIDEOS) }
     var showSearch by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<OverlayRoute?>(null) }
+    var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        pendingUpdate = UpdateChecker.checkForUpdate()
+    }
+
+    pendingUpdate?.let { update ->
+        UpdatePopupDialog(
+            info = update,
+            onDismiss = { pendingUpdate = null },
+            onUpdate = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
+                context.startActivity(intent)
+                pendingUpdate = null
+            },
+        )
+    }
 
     BackHandler(enabled = overlay != null) {
         overlay = when (val cur = overlay) {
@@ -273,6 +304,76 @@ private fun CyrozenRoot(
                     onRemoveBookmark = onToggleBookmark,
                     onBack = { overlay = null },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdatePopupDialog(
+    info: AppUpdateInfo,
+    onDismiss: () -> Unit,
+    onUpdate: () -> Unit,
+) {
+    val c = LocalNothingColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(c.surface)
+                .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                .padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(c.accent))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "UPDATE AVAILABLE",
+                    fontFamily = DotoFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    letterSpacing = 1.2.sp,
+                    color = c.textPrimary,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "v${BuildConfig.VERSION_NAME} → v${info.versionName}",
+                fontFamily = MonoFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = c.accent,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = info.releaseNotes,
+                fontFamily = MonoFont,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = c.textSecondary,
+                maxLines = 6,
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("LATER", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = c.textSecondary)
+                }
+                Button(
+                    onClick = onUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("UPDATE", fontFamily = DotoFont, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                }
             }
         }
     }

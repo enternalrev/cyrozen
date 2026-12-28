@@ -31,3 +31,23 @@ enum class DoujinSort(val param: String?, val label: String) {
     POPULAR_WEEK("popular-week", "WEEK"),
     POPULAR_ALL("popular", "ALL TIME"),
 }
+
+object DoujinTags {
+    val PRESETS = listOf(
+        "All" to "",
+        "Big Boobs" to "tag:\"big breasts\"",
+        "Black Skin" to "tag:\"dark skin\"",
+        "Full Color" to "tag:\"full color\"",
+        "Uncensored" to "tag:uncensored",
+        "MILF" to "tag:milf",
+        "Sole Female" to "tag:\"sole female\"",
+        "Stockings" to "tag:stockings",
+        "Ahegao" to "tag:ahegao",
+        "Schoolgirl" to "tag:\"schoolgirl uniform\"",
+        "Yuri" to "tag:yuri",
+        "Catgirl" to "tag:catgirl",
+        "Maid" to "tag:maid",
+        "Elf" to "tag:elf",
+        "English" to "language:english",
+    )
+}

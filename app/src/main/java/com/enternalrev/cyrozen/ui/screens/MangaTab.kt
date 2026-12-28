@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +51,7 @@ import coil3.compose.AsyncImage
 import com.enternalrev.cyrozen.data.manga.MangaChapter
 import com.enternalrev.cyrozen.data.manga.MangaDexRepository
 import com.enternalrev.cyrozen.data.manga.MangaFilter
+import com.enternalrev.cyrozen.data.manga.MangaGenres
 import com.enternalrev.cyrozen.data.manga.MangaItem
 import com.enternalrev.cyrozen.ui.components.NothingChip
 import com.enternalrev.cyrozen.ui.components.NothingErrorState
@@ -58,6 +61,7 @@ import com.enternalrev.cyrozen.ui.components.NothingSearchBar
 import com.enternalrev.cyrozen.ui.theme.DotoFont
 import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
 import com.enternalrev.cyrozen.ui.theme.MonoFont
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,8 +71,10 @@ fun MangaTab(
 ) {
     val repo = remember { MangaDexRepository() }
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
     var filter by remember { mutableStateOf(MangaFilter.ALL) }
+    var genreId by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
 
@@ -85,11 +91,11 @@ fun MangaTab(
                 error = null
                 offset = 0
             } else {
-                if (loadingMore) return@launch
+                if (loadingMore || loading) return@launch
                 loadingMore = true
             }
             val nextOffset = if (reset) 0 else offset + 24
-            runCatching { repo.browse(filter, activeQuery, nextOffset) }
+            runCatching { repo.browse(filter, genreId, activeQuery, nextOffset) }
                 .onSuccess { list ->
                     items = if (reset) list else (items + list).distinctBy { it.id }
                     offset = nextOffset
@@ -104,8 +110,18 @@ fun MangaTab(
         }
     }
 
-    LaunchedEffect(filter, activeQuery) {
+    LaunchedEffect(filter, genreId, activeQuery) {
         load(reset = true)
+    }
+
+    LaunchedEffect(gridState, items.size, loading, loadingMore) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastIdx ->
+                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+                    load(reset = false)
+                }
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -139,23 +155,37 @@ fun MangaTab(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MangaGenres.ALL.forEach { g ->
+                NothingChip(
+                    label = g.label,
+                    selected = genreId == g.id,
+                    onClick = { genreId = g.id },
+                )
+            }
+        }
+
         Spacer(Modifier.height(4.dp))
 
         when {
-            loading -> NothingLoadingState("FETCHING MANGADEX...")
+            loading -> NothingLoadingState("LOADING MANGA...")
             error != null -> NothingErrorState(error!!) { load(reset = true) }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 112.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(items, key = { _, m -> m.id }) { idx, manga ->
-                        if (idx >= items.size - 4 && !loadingMore) {
-                            LaunchedEffect(offset) { load(reset = false) }
-                        }
+                    itemsIndexed(items, key = { idx, m -> "${m.id}_$idx" }) { _, manga ->
                         NothingPosterCard(
                             title = manga.title,
                             thumbUrl = manga.coverUrl,
@@ -241,7 +271,7 @@ fun MangaDetailScreen(
             item {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     AsyncImage(
-                        model = manga.coverUrl,
+                        model = manga.coverUrl.replace(".256.jpg", ".512.jpg"),
                         contentDescription = manga.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

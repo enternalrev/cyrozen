@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -50,7 +49,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -90,18 +90,23 @@ fun VideoPlayerScreen(
         runCatching { repo.resolveStreams(viewkey) }
             .onSuccess {
                 streams = it
-                selectedQualityIdx = 0
+                // Default to 720p (or highest <= 720p) for fast startup; user can switch to 1080p+ anytime.
+                val fastIdx = it.sources.indexOfFirst { s -> s.height <= 720 }
+                selectedQualityIdx = if (fastIdx >= 0) fastIdx else 0
                 if (it.sources.isEmpty()) error = "No playable video streams found."
             }
             .onFailure { error = it.message ?: "Failed to load stream" }
     }
 
     val exoPlayer = remember {
-        val dsFactory = DefaultHttpDataSource.Factory()
+        val dsFactory = OkHttpDataSource.Factory(CyrozenHttp.client)
             .setUserAgent(CyrozenHttp.USER_AGENT)
             .setDefaultRequestProperties(mapOf("Referer" to "${CyrozenHttp.PH_BASE}/"))
-            .setAllowCrossProtocolRedirects(true)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(10_000, 45_000, 800, 1_500)
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
             .build()
     }
@@ -198,7 +203,7 @@ fun VideoPlayerScreen(
         ) {
             when {
                 error != null -> NothingErrorState(error!!) { reloadNonce++ }
-                streams == null -> NothingLoadingState("RESOLVING STREAM...")
+                streams == null -> NothingLoadingState("LOADING VIDEO...")
                 else -> {
                     AndroidView(
                         factory = { ctx ->

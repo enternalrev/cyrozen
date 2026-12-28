@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.enternalrev.cyrozen.data.phtv.PornhubRepository
@@ -34,6 +36,7 @@ import com.enternalrev.cyrozen.ui.components.NothingErrorState
 import com.enternalrev.cyrozen.ui.components.NothingLoadingState
 import com.enternalrev.cyrozen.ui.components.NothingSearchBar
 import com.enternalrev.cyrozen.ui.components.NothingVideoCard
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,9 +46,10 @@ fun HentaiTab(
 ) {
     val repo = remember { PornhubRepository() }
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
     var sort by remember { mutableStateOf(VideoSort.HOT) }
-    var selectedTag by remember { mutableStateOf("hentai") }
+    var selectedTagQuery by remember { mutableStateOf("hentai") }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
 
@@ -62,15 +66,15 @@ fun HentaiTab(
                 error = null
                 page = 1
             } else {
-                if (loadingMore) return@launch
+                if (loadingMore || loading) return@launch
                 loadingMore = true
             }
             val targetPage = if (reset) 1 else page + 1
             runCatching {
                 when {
                     activeQuery.isNotBlank() -> repo.search(VideoOrientation.STRAIGHT, "hentai $activeQuery", targetPage)
-                    selectedTag == "hentai" -> repo.category(VideoOrientation.STRAIGHT, "36", targetPage, sort)
-                    else -> repo.search(VideoOrientation.STRAIGHT, selectedTag, targetPage)
+                    selectedTagQuery == "hentai" -> repo.category(VideoOrientation.STRAIGHT, "36", targetPage, sort)
+                    else -> repo.search(VideoOrientation.STRAIGHT, selectedTagQuery, targetPage)
                 }
             }.onSuccess { list ->
                 items = if (reset) list else (items + list).distinctBy { it.viewkey }
@@ -85,8 +89,18 @@ fun HentaiTab(
         }
     }
 
-    LaunchedEffect(sort, selectedTag, activeQuery) {
+    LaunchedEffect(sort, selectedTagQuery, activeQuery) {
         load(reset = true)
+    }
+
+    LaunchedEffect(gridState, items.size, loading, loadingMore) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastIdx ->
+                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+                    load(reset = false)
+                }
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -113,10 +127,10 @@ fun HentaiTab(
             VideoSort.entries.forEach { s ->
                 NothingChip(
                     label = s.label,
-                    selected = sort == s && selectedTag == "hentai" && activeQuery.isBlank(),
+                    selected = sort == s && selectedTagQuery == "hentai" && activeQuery.isBlank(),
                     onClick = {
                         activeQuery = ""
-                        selectedTag = "hentai"
+                        selectedTagQuery = "hentai"
                         sort = s
                     },
                     accentDot = true,
@@ -131,13 +145,13 @@ fun HentaiTab(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            VideoCategories.HENTAI_TAGS.forEach { tag ->
+            VideoCategories.HENTAI_TAGS.forEach { (label, tagQuery) ->
                 NothingChip(
-                    label = tag,
-                    selected = selectedTag == tag && activeQuery.isBlank(),
+                    label = label,
+                    selected = selectedTagQuery == tagQuery && activeQuery.isBlank(),
                     onClick = {
                         activeQuery = ""
-                        selectedTag = tag
+                        selectedTagQuery = tagQuery
                     },
                 )
             }
@@ -150,16 +164,14 @@ fun HentaiTab(
             error != null -> NothingErrorState(error!!) { load(reset = true) }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 170.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(items, key = { _, v -> v.viewkey }) { idx, video ->
-                        if (idx >= items.size - 4 && !loadingMore) {
-                            LaunchedEffect(page) { load(reset = false) }
-                        }
+                    itemsIndexed(items, key = { idx, v -> "${v.viewkey}_$idx" }) { _, video ->
                         NothingVideoCard(
                             title = video.title,
                             thumbUrl = video.thumbUrl,

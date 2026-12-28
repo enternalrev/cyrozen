@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.enternalrev.cyrozen.data.phtv.PornhubRepository
@@ -34,6 +36,7 @@ import com.enternalrev.cyrozen.ui.components.NothingErrorState
 import com.enternalrev.cyrozen.ui.components.NothingLoadingState
 import com.enternalrev.cyrozen.ui.components.NothingSearchBar
 import com.enternalrev.cyrozen.ui.components.NothingVideoCard
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,6 +46,7 @@ fun VideosTab(
 ) {
     val repo = remember { PornhubRepository() }
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
     var orientation by remember { mutableStateOf(VideoOrientation.STRAIGHT) }
     var sort by remember { mutableStateOf(VideoSort.HOT) }
@@ -63,7 +67,7 @@ fun VideosTab(
                 error = null
                 page = 1
             } else {
-                if (loadingMore) return@launch
+                if (loadingMore || loading) return@launch
                 loadingMore = true
             }
             val targetPage = if (reset) 1 else page + 1
@@ -90,11 +94,21 @@ fun VideosTab(
         load(reset = true)
     }
 
+    LaunchedEffect(gridState, items.size, loading, loadingMore) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastIdx ->
+                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+                    load(reset = false)
+                }
+            }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (showSearch) {
             NothingSearchBar(
                 query = query,
-                placeholder = "Search PHTV videos...",
+                placeholder = "Search porn...",
                 onQueryChange = { query = it },
                 onSearch = { activeQuery = query.trim() },
                 onClear = {
@@ -142,7 +156,7 @@ fun VideosTab(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                VideoCategories.POPULAR.filter { it.id != "36" }.forEach { cat ->
+                VideoCategories.POPULAR.forEach { cat ->
                     NothingChip(
                         label = cat.name,
                         selected = categoryId == cat.id,
@@ -155,20 +169,18 @@ fun VideosTab(
         Spacer(Modifier.height(4.dp))
 
         when {
-            loading -> NothingLoadingState("FETCHING PHTV...")
+            loading -> NothingLoadingState("LOADING PORN...")
             error != null -> NothingErrorState(error!!) { load(reset = true) }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 170.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(items, key = { _, v -> v.viewkey }) { idx, video ->
-                        if (idx >= items.size - 4 && !loadingMore) {
-                            LaunchedEffect(page) { load(reset = false) }
-                        }
+                    itemsIndexed(items, key = { idx, v -> "${v.viewkey}_$idx" }) { _, video ->
                         NothingVideoCard(
                             title = video.title,
                             thumbUrl = video.thumbUrl,

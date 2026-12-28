@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,7 @@ import coil3.compose.AsyncImage
 import com.enternalrev.cyrozen.data.nclient.DoujinDetail
 import com.enternalrev.cyrozen.data.nclient.DoujinGallery
 import com.enternalrev.cyrozen.data.nclient.DoujinSort
+import com.enternalrev.cyrozen.data.nclient.DoujinTags
 import com.enternalrev.cyrozen.data.nclient.NhentaiRepository
 import com.enternalrev.cyrozen.ui.components.NothingChip
 import com.enternalrev.cyrozen.ui.components.NothingErrorState
@@ -60,6 +63,7 @@ import com.enternalrev.cyrozen.ui.components.NothingSearchBar
 import com.enternalrev.cyrozen.ui.theme.DotoFont
 import com.enternalrev.cyrozen.ui.theme.LocalNothingColors
 import com.enternalrev.cyrozen.ui.theme.MonoFont
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,8 +73,10 @@ fun DoujinTab(
 ) {
     val repo = remember { NhentaiRepository() }
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
     var sort by remember { mutableStateOf(DoujinSort.RECENT) }
+    var selectedTagQuery by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
 
@@ -87,12 +93,17 @@ fun DoujinTab(
                 error = null
                 page = 1
             } else {
-                if (loadingMore) return@launch
+                if (loadingMore || loading) return@launch
                 loadingMore = true
             }
             val targetPage = if (reset) 1 else page + 1
+            val effectiveQuery = when {
+                activeQuery.isNotBlank() -> activeQuery
+                selectedTagQuery.isNotBlank() -> selectedTagQuery
+                else -> ""
+            }
             runCatching {
-                if (activeQuery.isNotBlank()) repo.search(activeQuery, targetPage, sort)
+                if (effectiveQuery.isNotBlank()) repo.search(effectiveQuery, targetPage, sort)
                 else repo.browse(targetPage, sort)
             }.onSuccess { list ->
                 items = if (reset) list else (items + list).distinctBy { it.id }
@@ -100,22 +111,32 @@ fun DoujinTab(
                 loading = false
                 loadingMore = false
             }.onFailure {
-                if (reset) error = it.message ?: "Failed to load nhentai"
+                if (reset) error = it.message ?: "Failed to load doujin"
                 loading = false
                 loadingMore = false
             }
         }
     }
 
-    LaunchedEffect(sort, activeQuery) {
+    LaunchedEffect(sort, selectedTagQuery, activeQuery) {
         load(reset = true)
+    }
+
+    LaunchedEffect(gridState, items.size, loading, loadingMore) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastIdx ->
+                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+                    load(reset = false)
+                }
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (showSearch) {
             NothingSearchBar(
                 query = query,
-                placeholder = "Search nhentai or #code...",
+                placeholder = "Search doujin or #code...",
                 onQueryChange = { query = it },
                 onSearch = { activeQuery = query.trim() },
                 onClear = {
@@ -151,23 +172,40 @@ fun DoujinTab(
             )
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DoujinTags.PRESETS.forEach { (label, tagQ) ->
+                NothingChip(
+                    label = label,
+                    selected = selectedTagQuery == tagQ && activeQuery.isBlank(),
+                    onClick = {
+                        activeQuery = ""
+                        selectedTagQuery = tagQ
+                    },
+                )
+            }
+        }
+
         Spacer(Modifier.height(4.dp))
 
         when {
-            loading -> NothingLoadingState("FETCHING NCLIENT...")
+            loading -> NothingLoadingState("LOADING DOUJIN...")
             error != null -> NothingErrorState(error!!) { load(reset = true) }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 112.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(items, key = { _, g -> g.id }) { idx, gallery ->
-                        if (idx >= items.size - 4 && !loadingMore) {
-                            LaunchedEffect(page) { load(reset = false) }
-                        }
+                    itemsIndexed(items, key = { idx, g -> "${g.id}_$idx" }) { _, gallery ->
                         NothingPosterCard(
                             title = gallery.title,
                             thumbUrl = gallery.thumbUrl,
@@ -240,7 +278,7 @@ fun DoujinDetailScreen(
 
         when {
             error != null -> NothingErrorState(error!!) { reloadNonce++ }
-            detail == null -> NothingLoadingState("LOADING GALLERY...")
+            detail == null -> NothingLoadingState("LOADING DOUJIN...")
             else -> {
                 val d = detail!!
                 Column(

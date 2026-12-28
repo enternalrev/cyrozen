@@ -11,6 +11,7 @@ class MangaDexRepository {
 
     suspend fun browse(
         filter: MangaFilter = MangaFilter.ALL,
+        genreId: String? = null,
         query: String = "",
         offset: Int = 0,
         limit: Int = 24,
@@ -19,6 +20,9 @@ class MangaDexRepository {
         sb.append("&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica")
         if (filter.langCode != null) {
             sb.append("&originalLanguage[]=${filter.langCode}")
+        }
+        if (!genreId.isNullOrBlank()) {
+            sb.append("&includedTags[]=$genreId")
         }
         if (query.isNotBlank()) {
             sb.append("&title=${URLEncoder.encode(query.trim(), "UTF-8")}")
@@ -78,7 +82,7 @@ class MangaDexRepository {
                 }
             }
             val coverUrl = if (coverFile.isNotBlank()) {
-                "https://uploads.mangadex.org/covers/$id/$coverFile.512.jpg"
+                "https://uploads.mangadex.org/covers/$id/$coverFile.256.jpg"
             } else ""
 
             val tagsArr = attrs.optJSONArray("tags") ?: JSONArray()

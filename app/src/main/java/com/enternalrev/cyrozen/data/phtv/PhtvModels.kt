@@ -49,35 +49,47 @@ enum class VideoOrientation(
     fun searchPath(encodedQuery: String, page: Int) = "$searchBase?search=$encodedQuery&page=$page"
 }
 
-data class VideoCategory(val id: String, val name: String)
+data class VideoCategory(val id: String, val name: String, val searchQuery: String = "")
 
 object VideoCategories {
     val POPULAR = listOf(
         VideoCategory("", "Trending"),
-        VideoCategory("36", "Hentai"),
-        VideoCategory("3", "Amateur"),
-        VideoCategory("29", "MILF"),
+        VideoCategory("5", "Big Boobs"),
+        VideoCategory("4", "Black Skin"),
+        VideoCategory("1", "Asian"),
         VideoCategory("28", "Japanese"),
+        VideoCategory("29", "MILF"),
+        VideoCategory("3", "Amateur"),
         VideoCategory("27", "Lesbian"),
         VideoCategory("41", "POV"),
         VideoCategory("15", "Anal"),
-        VideoCategory("1", "Asian"),
-        VideoCategory("5", "Big Tits"),
         VideoCategory("13", "Blowjob"),
         VideoCategory("65", "Threesome"),
-        VideoCategory("4", "Ebony"),
         VideoCategory("26", "Latina"),
         VideoCategory("33", "Cosplay"),
+        VideoCategory("69", "Squirt"),
+        VideoCategory("121", "Creampie"),
+        VideoCategory("67", "Rough"),
+        VideoCategory("73", "School"),
     )
 
     val HENTAI_TAGS = listOf(
-        "hentai",
-        "uncensored hentai",
-        "3d hentai",
-        "anime",
-        "hentai milf",
-        "hentai cosplay",
-        "ahegao",
-        "sfm",
+        "All" to "hentai",
+        "Big Boobs" to "hentai big boobs",
+        "Black Skin" to "hentai dark skin",
+        "Ebony" to "hentai ebony",
+        "Uncensored" to "uncensored hentai",
+        "3D / SFM" to "3d hentai",
+        "MILF" to "hentai milf",
+        "Ahegao" to "ahegao",
+        "Cosplay" to "hentai cosplay",
+        "Schoolgirl" to "hentai schoolgirl",
+        "Elf / Fantasy" to "hentai elf",
+        "Tentacles" to "tentacle hentai",
+        "Yuri" to "yuri hentai",
+        "Creampie" to "hentai creampie",
+        "NTR" to "ntr hentai",
+        "Maid" to "hentai maid",
+        "Futanari" to "futanari",
     )
 }
