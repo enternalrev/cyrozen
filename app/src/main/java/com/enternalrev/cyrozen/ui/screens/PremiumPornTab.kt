@@ -1,6 +1,7 @@
 package com.enternalrev.cyrozen.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,7 +30,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,12 +48,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import coil3.compose.AsyncImage
 import com.enternalrev.cyrozen.data.premium.PremiumCategories
 import com.enternalrev.cyrozen.data.premium.PremiumChannel
+import com.enternalrev.cyrozen.data.premium.PremiumModel
 import com.enternalrev.cyrozen.data.premium.PremiumOrder
 import com.enternalrev.cyrozen.data.premium.PremiumPornRepository
 import com.enternalrev.cyrozen.data.premium.PremiumVideo
@@ -73,12 +84,18 @@ fun PremiumPornTab(
     var order by remember { mutableStateOf(PremiumOrder.LATEST) }
     var selectedCategory by remember { mutableStateOf("") }
     var selectedChannel by remember { mutableStateOf(PremiumCategories.FEATURED_CHANNELS.first()) }
+    var selectedModel by remember { mutableStateOf<PremiumModel?>(null) }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
 
     var allChannels by remember { mutableStateOf<List<PremiumChannel>>(PremiumCategories.FEATURED_CHANNELS) }
     var showChannelPicker by remember { mutableStateOf(false) }
     var channelSearch by remember { mutableStateOf("") }
+
+    var modelsList by remember { mutableStateOf<List<PremiumModel>>(emptyList()) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var modelSearch by remember { mutableStateOf("") }
+    var loadingModels by remember { mutableStateOf(false) }
 
     var items by remember { mutableStateOf<List<PremiumVideo>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
@@ -89,10 +106,20 @@ fun PremiumPornTab(
     LaunchedEffect(Unit) {
         runCatching { repo.fetchAllChannels() }.onSuccess { fetched ->
             if (fetched.isNotEmpty()) {
-                val merged = (PremiumCategories.FEATURED_CHANNELS + fetched).distinctBy { it.slug }
-                allChannels = merged
+                allChannels = (PremiumCategories.FEATURED_CHANNELS + fetched).distinctBy { it.slug }
             }
         }
+    }
+
+    LaunchedEffect(showModelPicker, modelSearch) {
+        if (!showModelPicker) return@LaunchedEffect
+        loadingModels = true
+        runCatching { repo.fetchModels(modelSearch) }
+            .onSuccess {
+                modelsList = it
+                loadingModels = false
+            }
+            .onFailure { loadingModels = false }
     }
 
     fun load(reset: Boolean) {
@@ -108,7 +135,7 @@ fun PremiumPornTab(
             val targetPage = if (reset) 1 else page + 1
             runCatching {
                 if (activeQuery.isNotBlank()) repo.search(activeQuery, order, targetPage)
-                else repo.browse(order, selectedCategory, selectedChannel.slug, targetPage)
+                else repo.browse(order, selectedCategory, selectedChannel.slug, selectedModel?.slug.orEmpty(), targetPage)
             }.onSuccess { list ->
                 items = if (reset) list else (items + list).distinctBy { it.id }
                 page = targetPage
@@ -122,7 +149,7 @@ fun PremiumPornTab(
         }
     }
 
-    LaunchedEffect(order, selectedCategory, selectedChannel, activeQuery) {
+    LaunchedEffect(order, selectedCategory, selectedChannel, selectedModel, activeQuery) {
         load(reset = true)
     }
 
@@ -147,23 +174,17 @@ fun PremiumPornTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.75f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .fillMaxHeight(0.78f)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(c.surface)
-                    .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
                     .padding(16.dp),
             ) {
-                Text(
-                    text = "ALL CHANNELS (${allChannels.size})",
-                    fontFamily = DotoFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.sp,
-                    color = c.textPrimary,
-                )
+                Text("ALL CHANNELS (${allChannels.size})", fontFamily = DotoFont, fontWeight = FontWeight.Black, fontSize = 14.sp, color = c.textPrimary)
                 Spacer(Modifier.height(8.dp))
                 NothingSearchBar(
                     query = channelSearch,
-                    placeholder = "Filter channels...",
+                    placeholder = "Search channel (e.g. blacked)...",
                     onQueryChange = { channelSearch = it },
                     onSearch = {},
                     onClear = { channelSearch = "" },
@@ -174,10 +195,30 @@ fun PremiumPornTab(
                     if (q.isEmpty()) allChannels
                     else allChannels.filter { it.name.lowercase().contains(q) || it.slug.contains(q) }
                 }
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    val qTrim = channelSearch.trim()
+                    if (qTrim.isNotBlank() && filtered.none { it.slug == qTrim.lowercase().replace(" ", "-") }) {
+                        item {
+                            val directSlug = qTrim.lowercase().replace(Regex("""\s+"""), "-")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.accent)
+                                    .clickable {
+                                        activeQuery = ""
+                                        selectedCategory = ""
+                                        selectedModel = null
+                                        selectedChannel = PremiumChannel(directSlug, qTrim)
+                                        showChannelPicker = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("OPEN CHANNEL: ${qTrim.uppercase()}", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
+                            }
+                        }
+                    }
                     items(filtered, key = { it.slug }) { ch ->
                         val isSel = ch.slug == selectedChannel.slug
                         Row(
@@ -188,22 +229,102 @@ fun PremiumPornTab(
                                 .clickable {
                                     activeQuery = ""
                                     selectedCategory = ""
+                                    selectedModel = null
                                     selectedChannel = ch
                                     showChannelPicker = false
                                 }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = ch.name.uppercase(),
-                                fontFamily = DotoFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = if (isSel) c.bg else c.textPrimary,
-                            )
-                            if (isSel) {
-                                Text("ACTIVE", fontFamily = MonoFont, fontSize = 10.sp, color = c.accent)
+                            Text(ch.name.uppercase(), fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (isSel) c.bg else c.textPrimary)
+                            if (isSel) Text("ACTIVE", fontFamily = MonoFont, fontSize = 10.sp, color = c.accent)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showModelPicker) {
+        Dialog(onDismissRequest = { showModelPicker = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.78f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+            ) {
+                Text("MODELS", fontFamily = DotoFont, fontWeight = FontWeight.Black, fontSize = 14.sp, color = c.textPrimary)
+                Spacer(Modifier.height(8.dp))
+                NothingSearchBar(
+                    query = modelSearch,
+                    placeholder = "Search model (e.g. rae lil black)...",
+                    onQueryChange = { modelSearch = it },
+                    onSearch = {},
+                    onClear = { modelSearch = "" },
+                )
+                Spacer(Modifier.height(8.dp))
+                if (loadingModels) {
+                    NothingLoadingState("LOADING MODELS...")
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                        val mTrim = modelSearch.trim()
+                        if (mTrim.isNotBlank()) {
+                            val directSlug = mTrim.lowercase().replace(Regex("""\s+"""), "-")
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(c.accent)
+                                        .clickable {
+                                            activeQuery = ""
+                                            selectedCategory = ""
+                                            selectedChannel = PremiumCategories.FEATURED_CHANNELS.first()
+                                            selectedModel = PremiumModel(directSlug, mTrim)
+                                            showModelPicker = false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                ) {
+                                    Text("VIEW MODEL: ${mTrim.uppercase()}", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
+                                }
+                            }
+                        }
+                        items(modelsList, key = { it.slug }) { model ->
+                            val isSel = selectedModel?.slug == model.slug
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSel) c.textPrimary else c.card)
+                                    .clickable {
+                                        activeQuery = ""
+                                        selectedCategory = ""
+                                        selectedChannel = PremiumCategories.FEATURED_CHANNELS.first()
+                                        selectedModel = model
+                                        showModelPicker = false
+                                    }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (model.avatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = model.avatarUrl,
+                                        contentDescription = model.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(44.dp).clip(CircleShape).background(c.surface),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(model.name.uppercase(), fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (isSel) c.bg else c.textPrimary)
+                                    if (model.videoCount.isNotBlank()) {
+                                        Text("${model.videoCount} VIDEOS", fontFamily = MonoFont, fontSize = 10.sp, color = if (isSel) c.bg.copy(alpha = 0.7f) else c.textSecondary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -212,7 +333,7 @@ fun PremiumPornTab(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().animateContentSize()) {
         AnimatedVisibility(
             visible = showSearch,
             enter = expandVertically() + fadeIn(),
@@ -254,6 +375,12 @@ fun PremiumPornTab(
                 onClick = { showChannelPicker = true },
                 accentDot = true,
             )
+            NothingChip(
+                label = selectedModel?.let { "MODEL: ${it.name}" } ?: "MODELS",
+                selected = selectedModel != null,
+                onClick = { showModelPicker = true },
+                accentDot = true,
+            )
         }
 
         Row(
@@ -266,10 +393,11 @@ fun PremiumPornTab(
             PremiumCategories.PRESETS.forEach { (label, slug) ->
                 NothingChip(
                     label = label,
-                    selected = selectedCategory == slug && selectedChannel.slug.isBlank() && activeQuery.isBlank(),
+                    selected = selectedCategory == slug && selectedChannel.slug.isBlank() && selectedModel == null && activeQuery.isBlank(),
                     onClick = {
                         activeQuery = ""
                         selectedChannel = PremiumCategories.FEATURED_CHANNELS.first()
+                        selectedModel = null
                         selectedCategory = slug
                     },
                 )
@@ -290,6 +418,7 @@ fun PremiumPornTab(
                     onClick = {
                         activeQuery = ""
                         selectedCategory = ""
+                        selectedModel = null
                         selectedChannel = ch
                     },
                 )
@@ -299,6 +428,33 @@ fun PremiumPornTab(
                 selected = false,
                 onClick = { showChannelPicker = true },
             )
+        }
+
+        AnimatedVisibility(visible = selectedModel != null || selectedChannel.slug.isNotBlank()) {
+            val activeLabel = selectedModel?.let { "MODEL: ${it.name.uppercase()}" }
+                ?: "CHANNEL: ${selectedChannel.name.uppercase()}"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(activeLabel, fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = c.accent)
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Clear filter",
+                    tint = c.textPrimary,
+                    modifier = Modifier.size(16.dp).clickable {
+                        selectedModel = null
+                        selectedChannel = PremiumCategories.FEATURED_CHANNELS.first()
+                    },
+                )
+            }
         }
 
         Spacer(Modifier.height(4.dp))

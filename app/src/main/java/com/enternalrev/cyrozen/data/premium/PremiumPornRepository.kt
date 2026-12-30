@@ -22,6 +22,13 @@ data class PremiumChannel(
     val name: String,
 )
 
+data class PremiumModel(
+    val slug: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val videoCount: String = "",
+)
+
 enum class PremiumOrder(val path: String, val searchSuffix: String, val label: String) {
     LATEST("/latest-updates/", "", "NEW"),
     POPULAR("/most-popular/", "most-popular/", "POPULAR"),
@@ -49,13 +56,24 @@ object PremiumCategories {
         PremiumChannel("", "All Channels"),
         PremiumChannel("brazzers2", "Brazzers"),
         PremiumChannel("naughty-america", "Naughty America"),
+        PremiumChannel("blacked", "Blacked"),
+        PremiumChannel("blacked-raw", "Blacked Raw"),
+        PremiumChannel("tushy", "Tushy"),
+        PremiumChannel("vixen", "Vixen"),
         PremiumChannel("bang", "Bang"),
+        PremiumChannel("reality-kings", "Reality Kings"),
+        PremiumChannel("bangbros", "BangBros"),
+        PremiumChannel("team-skeet", "TeamSkeet"),
         PremiumChannel("sexmex", "SexMex"),
         PremiumChannel("sexart", "SexArt"),
         PremiumChannel("ftvgirls", "FTV Girls"),
         PremiumChannel("wow-girls", "WOW Girls"),
         PremiumChannel("lustery", "Lustery"),
         PremiumChannel("mature-nl", "Mature NL"),
+        PremiumChannel("deeper", "Deeper"),
+        PremiumChannel("pure-taboo", "Pure Taboo"),
+        PremiumChannel("jules-jordan", "Jules Jordan"),
+        PremiumChannel("evil-angel", "Evil Angel"),
     )
 }
 
@@ -66,41 +84,33 @@ class PremiumPornRepository {
     private val heightRegex = Regex("""_(\d+)m\.mp4""")
     private val idRegex = Regex("""/videos/(\d+)/""")
     private val siteSlugRegex = Regex("""/sites/([a-z0-9-]+)/?$""")
+    private val modelSlugRegex = Regex("""/models/([a-z0-9-]+)/?$""")
     private val ignoredSlugs = setOf("title-az", "title-za", "top-rated", "total-videos")
 
     suspend fun browse(
         order: PremiumOrder = PremiumOrder.LATEST,
         categorySlug: String = "",
         channelSlug: String = "",
+        modelSlug: String = "",
         page: Int = 1,
     ): List<PremiumVideo> = withContext(Dispatchers.IO) {
         val url = when {
-            channelSlug.isNotBlank() -> {
-                val baseCh = "$base/sites/$channelSlug/"
-                when {
-                    order == PremiumOrder.POPULAR && page <= 1 -> "${baseCh}most-popular/"
-                    order == PremiumOrder.POPULAR -> "${baseCh}most-popular/$page/"
-                    order == PremiumOrder.TOP_RATED && page <= 1 -> "${baseCh}top-rated/"
-                    order == PremiumOrder.TOP_RATED -> "${baseCh}top-rated/$page/"
-                    page <= 1 -> baseCh
-                    else -> "$baseCh$page/"
-                }
-            }
-            categorySlug.isNotBlank() -> {
-                val baseCat = "$base/categories/$categorySlug/"
-                when {
-                    order == PremiumOrder.POPULAR && page <= 1 -> "${baseCat}most-popular/"
-                    order == PremiumOrder.POPULAR -> "${baseCat}most-popular/$page/"
-                    order == PremiumOrder.TOP_RATED && page <= 1 -> "${baseCat}top-rated/"
-                    order == PremiumOrder.TOP_RATED -> "${baseCat}top-rated/$page/"
-                    page <= 1 -> baseCat
-                    else -> "$baseCat$page/"
-                }
-            }
+            modelSlug.isNotBlank() -> pagedSectionUrl("$base/models/$modelSlug/", order, page)
+            channelSlug.isNotBlank() -> pagedSectionUrl("$base/sites/$channelSlug/", order, page)
+            categorySlug.isNotBlank() -> pagedSectionUrl("$base/categories/$categorySlug/", order, page)
             page <= 1 -> "$base${order.path}"
             else -> "$base${order.path}$page/"
         }
         parseList(CyrozenHttp.getText(url, referer = "$base/", useCache = true))
+    }
+
+    private fun pagedSectionUrl(sectionBase: String, order: PremiumOrder, page: Int): String = when {
+        order == PremiumOrder.POPULAR && page <= 1 -> "${sectionBase}most-popular/"
+        order == PremiumOrder.POPULAR -> "${sectionBase}most-popular/$page/"
+        order == PremiumOrder.TOP_RATED && page <= 1 -> "${sectionBase}top-rated/"
+        order == PremiumOrder.TOP_RATED -> "${sectionBase}top-rated/$page/"
+        page <= 1 -> sectionBase
+        else -> "$sectionBase$page/"
     }
 
     suspend fun search(
@@ -114,18 +124,26 @@ class PremiumPornRepository {
         parseList(CyrozenHttp.getText(url, referer = "$base/", useCache = true))
     }
 
-    suspend fun fetchAllChannels(maxPages: Int = 6): List<PremiumChannel> = withContext(Dispatchers.IO) {
+    suspend fun fetchAllChannels(maxPages: Int = 12): List<PremiumChannel> = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, PremiumChannel>()
         for (p in 1..maxPages) {
             val url = if (p == 1) "$base/sites/total-videos/" else "$base/sites/total-videos/$p/"
             val html = runCatching { CyrozenHttp.getText(url, referer = "$base/", useCache = true) }.getOrNull() ?: break
             val doc = Jsoup.parse(html, base)
             var foundOnPage = 0
-            doc.select("a[href*=/sites/]").forEach { a ->
+            // Parse only the site listing items, ignoring navigation "See all" links
+            val anchors = doc.select("div.list-channels a[href*=/sites/], div.list-sponsors a[href*=/sites/], div.item a[href*=/sites/], a[href*=/sites/]")
+            anchors.forEach { a ->
                 val href = a.absUrl("href")
                 val slug = siteSlugRegex.find(href)?.groupValues?.get(1) ?: return@forEach
                 if (slug in ignoredSlugs || slug.all { it.isDigit() }) return@forEach
-                val rawName = a.attr("title").ifBlank { a.selectFirst(".title, strong, span")?.text().orEmpty() }.ifBlank { a.text() }.trim()
+                val rawName = a.attr("title")
+                    .ifBlank { a.selectFirst("strong, .title, span")?.text().orEmpty() }
+                    .ifBlank { a.text() }
+                    .trim()
+                if (rawName.startsWith("see all", ignoreCase = true) || rawName.startsWith("view all", ignoreCase = true)) {
+                    return@forEach
+                }
                 val cleanName = rawName.replace(Regex("""\s+\d+\s+videos?$""", RegexOption.IGNORE_CASE), "").trim()
                     .ifBlank { slug.replace("-", " ").replaceFirstChar { it.uppercase() } }
                 if (slug !in out) {
@@ -136,6 +154,37 @@ class PremiumPornRepository {
             if (foundOnPage == 0) break
         }
         out.values.toList()
+    }
+
+    suspend fun fetchModels(query: String = "", page: Int = 1): List<PremiumModel> = withContext(Dispatchers.IO) {
+        val url = when {
+            query.isNotBlank() -> "$base/models/?q=${URLEncoder.encode(query.trim(), "UTF-8")}"
+            page <= 1 -> "$base/models/"
+            else -> "$base/models/$page/"
+        }
+        val html = CyrozenHttp.getText(url, referer = "$base/", useCache = true)
+        val doc = Jsoup.parse(html, base)
+        val out = LinkedHashMap<String, PremiumModel>()
+        val cards = doc.select("#custom_list_models_models_list_items a.item, div.list-models a.item")
+        cards.forEach { a ->
+            val href = a.absUrl("href")
+            val slug = modelSlugRegex.find(href)?.groupValues?.get(1) ?: return@forEach
+            val name = a.attr("title").ifBlank { a.selectFirst("strong, .title")?.text().orEmpty() }.ifBlank { a.text() }.trim()
+            if (name.isBlank() || name.startsWith("see all", ignoreCase = true)) return@forEach
+            val img = a.selectFirst("img")
+            val avatar = sequenceOf("data-original", "data-src", "src")
+                .mapNotNull { attr -> img?.absUrl(attr)?.takeIf { it.startsWith("http") && !it.startsWith("data:") } }
+                .firstOrNull()
+                .orEmpty()
+            val count = a.selectFirst(".videos")?.text()?.trim().orEmpty()
+            if (slug !in out) {
+                out[slug] = PremiumModel(slug = slug, name = name, avatarUrl = avatar, videoCount = count)
+            }
+        }
+        val qLower = query.trim().lowercase()
+        val list = out.values.toList()
+        if (qLower.isBlank()) list
+        else list.sortedByDescending { it.name.lowercase().contains(qLower) }
     }
 
     suspend fun resolveStreams(videoUrl: String, titleHint: String): VideoStreams = withContext(Dispatchers.IO) {
@@ -169,7 +218,6 @@ class PremiumPornRepository {
 
     private fun parseList(html: String): List<PremiumVideo> {
         val doc = Jsoup.parse(html, base)
-        // Skip the top "Watched Right Now" block so search/channel/sort results are exact
         val containers = doc.select("div.margin-fix:not([id*=watched_right_now])")
         val items = if (containers.isNotEmpty()) containers.select("div.item") else doc.select("div.item")
         val out = mutableListOf<PremiumVideo>()
