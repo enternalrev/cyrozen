@@ -74,6 +74,7 @@ import com.enternalrev.cyrozen.ui.screens.HentaiTab
 import com.enternalrev.cyrozen.ui.screens.LibraryScreen
 import com.enternalrev.cyrozen.ui.screens.MangaDetailScreen
 import com.enternalrev.cyrozen.ui.screens.MangaTab
+import com.enternalrev.cyrozen.ui.screens.PremiumPornTab
 import com.enternalrev.cyrozen.ui.screens.VideosTab
 import com.enternalrev.cyrozen.ui.theme.CyrozenTheme
 import com.enternalrev.cyrozen.ui.theme.DotoFont
@@ -82,6 +83,7 @@ import com.enternalrev.cyrozen.ui.theme.MonoFont
 
 enum class MainTab(val label: String, val isSafe: Boolean) {
     VIDEOS("VIDEOS", false),
+    PREMIUM("PREMIUM PORN", false),
     EPORNER("EPORNER", false),
     HENTAI("HENTAI", false),
     MANGA("MANGA", true),
@@ -215,6 +217,14 @@ private fun CyrozenRoot(
                                 )
                             },
                         )
+                        MainTab.PREMIUM -> PremiumPornTab(
+                            showSearch = showSearch,
+                            onOpenVideo = { v ->
+                                overlay = OverlayRoute.VideoPlayer(
+                                    VideoPlayTarget.Premium(v.id, v.url, v.title, v.thumbUrl)
+                                )
+                            },
+                        )
                         MainTab.EPORNER -> EpornerTab(
                             showSearch = showSearch,
                             onOpenVideo = { v ->
@@ -271,6 +281,7 @@ private fun CyrozenRoot(
                                 is VideoPlayTarget.Pornhub -> Triple("video", t.viewkey, "")
                                 is VideoPlayTarget.Eporner -> Triple("eporner", t.id, t.pageUrl)
                                 is VideoPlayTarget.Hentaiser -> Triple("hentai", t.gid, "")
+                                is VideoPlayTarget.Premium -> Triple("premium", t.id, t.pageUrl)
                                 is VideoPlayTarget.Local -> Triple("local", t.video.id, "")
                             }
                             val bookmarked = bookmarks.any { it.kind == bmKind && it.id == bmId }
@@ -282,12 +293,14 @@ private fun CyrozenRoot(
                                         is VideoPlayTarget.Pornhub -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Eporner -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Hentaiser -> streams.title.ifBlank { t.title }
+                                        is VideoPlayTarget.Premium -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Local -> t.video.title
                                     }
                                     val thumb = when (val t = route.target) {
                                         is VideoPlayTarget.Pornhub -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Eporner -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Hentaiser -> streams.posterUrl.ifBlank { t.thumbUrl }
+                                        is VideoPlayTarget.Premium -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Local -> t.video.thumbUrl
                                     }
                                     onToggleBookmark(
@@ -381,6 +394,9 @@ private fun CyrozenRoot(
                                     when (bm.kind) {
                                         "hentai" -> overlay = OverlayRoute.VideoPlayer(
                                             VideoPlayTarget.Hentaiser(bm.id, bm.title, bm.thumbUrl)
+                                        )
+                                        "premium" -> overlay = OverlayRoute.VideoPlayer(
+                                            VideoPlayTarget.Premium(bm.id, bm.subtitle, bm.title, bm.thumbUrl)
                                         )
                                         "video" -> overlay = OverlayRoute.VideoPlayer(
                                             VideoPlayTarget.Pornhub(bm.id, bm.title, bm.thumbUrl)

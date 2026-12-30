@@ -76,6 +76,7 @@ import com.enternalrev.cyrozen.core.network.CyrozenHttp
 import com.enternalrev.cyrozen.data.eporner.EpornerRepository
 import com.enternalrev.cyrozen.data.hentaiser.HentaiserRepository
 import com.enternalrev.cyrozen.data.phtv.PornhubRepository
+import com.enternalrev.cyrozen.data.premium.PremiumPornRepository
 import com.enternalrev.cyrozen.data.phtv.StreamSource
 import com.enternalrev.cyrozen.data.phtv.VideoStreams
 import com.enternalrev.cyrozen.data.prefs.DownloadedVideo
@@ -92,6 +93,7 @@ sealed interface VideoPlayTarget {
     data class Pornhub(val viewkey: String, val title: String, val thumbUrl: String) : VideoPlayTarget
     data class Eporner(val id: String, val pageUrl: String, val title: String, val thumbUrl: String) : VideoPlayTarget
     data class Hentaiser(val gid: String, val title: String, val thumbUrl: String) : VideoPlayTarget
+    data class Premium(val id: String, val pageUrl: String, val title: String, val thumbUrl: String) : VideoPlayTarget
     data class Local(val video: DownloadedVideo) : VideoPlayTarget
 }
 
@@ -111,23 +113,27 @@ fun VideoPlayerScreen(
     val phRepo = remember { PornhubRepository() }
     val epRepo = remember { EpornerRepository() }
     val htRepo = remember { HentaiserRepository() }
+    val prRepo = remember { PremiumPornRepository() }
 
     val targetId = when (target) {
         is VideoPlayTarget.Pornhub -> target.viewkey
         is VideoPlayTarget.Eporner -> target.id
         is VideoPlayTarget.Hentaiser -> target.gid
+        is VideoPlayTarget.Premium -> target.id
         is VideoPlayTarget.Local -> target.video.id
     }
     val titleHint = when (target) {
         is VideoPlayTarget.Pornhub -> target.title
         is VideoPlayTarget.Eporner -> target.title
         is VideoPlayTarget.Hentaiser -> target.title
+        is VideoPlayTarget.Premium -> target.title
         is VideoPlayTarget.Local -> target.video.title
     }
     val thumbHint = when (target) {
         is VideoPlayTarget.Pornhub -> target.thumbUrl
         is VideoPlayTarget.Eporner -> target.thumbUrl
         is VideoPlayTarget.Hentaiser -> target.thumbUrl
+        is VideoPlayTarget.Premium -> target.thumbUrl
         is VideoPlayTarget.Local -> target.video.thumbUrl
     }
 
@@ -190,6 +196,16 @@ fun VideoPlayerScreen(
                     }
                     .onFailure { error = it.message ?: "Failed to load hentai stream" }
             }
+            is VideoPlayTarget.Premium -> {
+                runCatching { prRepo.resolveStreams(target.pageUrl, target.title) }
+                    .onSuccess {
+                        streams = it
+                        val fastIdx = it.sources.indexOfFirst { s -> s.height <= 720 }
+                        selectedQualityIdx = if (fastIdx >= 0) fastIdx else 0
+                        if (it.sources.isEmpty()) error = "No playable streams found."
+                    }
+                    .onFailure { error = it.message ?: "Failed to load stream" }
+            }
         }
     }
 
@@ -197,6 +213,7 @@ fun VideoPlayerScreen(
         val referer = when (target) {
             is VideoPlayTarget.Eporner -> "https://www.eporner.com/"
             is VideoPlayTarget.Hentaiser -> "https://www.hentaiser.app/"
+            is VideoPlayTarget.Premium -> "https://www.freepornvideos.xxx/"
             else -> "${CyrozenHttp.PH_BASE}/"
         }
         val httpFactory = OkHttpDataSource.Factory(CyrozenHttp.client)

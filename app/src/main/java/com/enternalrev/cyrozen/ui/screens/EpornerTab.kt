@@ -47,7 +47,7 @@ fun EpornerTab(
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
-    var order by remember { mutableStateOf(EpornerOrder.TOP_WEEKLY) }
+    var order by remember { mutableStateOf(EpornerOrder.MOST_POPULAR) }
     var selectedPreset by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
@@ -89,11 +89,17 @@ fun EpornerTab(
         load(reset = true)
     }
 
-    LaunchedEffect(gridState, items.size, loading, loadingMore) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            Triple(
+                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0,
+                items.size,
+                loading || loadingMore,
+            )
+        }
             .distinctUntilChanged()
-            .collect { lastIdx ->
-                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+            .collect { (lastIdx, total, busy) ->
+                if (total > 0 && lastIdx >= total - 8 && !busy) {
                     load(reset = false)
                 }
             }

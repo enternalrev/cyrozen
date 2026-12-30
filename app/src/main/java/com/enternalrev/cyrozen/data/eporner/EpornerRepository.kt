@@ -52,8 +52,8 @@ class EpornerRepository {
     suspend fun search(
         query: String = "all",
         page: Int = 1,
-        order: EpornerOrder = EpornerOrder.TOP_WEEKLY,
-        perPage: Int = 30,
+        order: EpornerOrder = EpornerOrder.MOST_POPULAR,
+        perPage: Int = 100,
     ): List<EpornerVideo> = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(query.ifBlank { "all" }, "UTF-8")
         val url = "https://www.eporner.com/api/v2/video/search/?query=$q&per_page=$perPage&page=$page&thumbsize=medium&order=${order.param}&gay=1&lq=1&format=json"
