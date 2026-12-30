@@ -14,12 +14,18 @@ data class PremiumVideo(
     val url: String,
     val thumbUrl: String,
     val durationText: String,
+    val viewsText: String = "",
 )
 
-enum class PremiumOrder(val path: String, val label: String) {
-    LATEST("/latest-updates/", "NEW"),
-    POPULAR("/most-popular/", "POPULAR"),
-    TOP_RATED("/top-rated/", "RATED"),
+data class PremiumChannel(
+    val slug: String,
+    val name: String,
+)
+
+enum class PremiumOrder(val path: String, val searchSuffix: String, val label: String) {
+    LATEST("/latest-updates/", "", "NEW"),
+    POPULAR("/most-popular/", "most-popular/", "POPULAR"),
+    TOP_RATED("/top-rated/", "top-rated/", "RATED"),
 }
 
 object PremiumCategories {
@@ -38,6 +44,19 @@ object PremiumCategories {
         "Threesome" to "threesome",
         "4K" to "4k",
     )
+
+    val FEATURED_CHANNELS = listOf(
+        PremiumChannel("", "All Channels"),
+        PremiumChannel("brazzers2", "Brazzers"),
+        PremiumChannel("naughty-america", "Naughty America"),
+        PremiumChannel("bang", "Bang"),
+        PremiumChannel("sexmex", "SexMex"),
+        PremiumChannel("sexart", "SexArt"),
+        PremiumChannel("ftvgirls", "FTV Girls"),
+        PremiumChannel("wow-girls", "WOW Girls"),
+        PremiumChannel("lustery", "Lustery"),
+        PremiumChannel("mature-nl", "Mature NL"),
+    )
 }
 
 class PremiumPornRepository {
@@ -46,25 +65,77 @@ class PremiumPornRepository {
     private val mp4Regex = Regex("""https?://[^\s"'<>]+?/get_file/[^\s"'<>]+?\.mp4/""")
     private val heightRegex = Regex("""_(\d+)m\.mp4""")
     private val idRegex = Regex("""/videos/(\d+)/""")
+    private val siteSlugRegex = Regex("""/sites/([a-z0-9-]+)/?$""")
+    private val ignoredSlugs = setOf("title-az", "title-za", "top-rated", "total-videos")
 
     suspend fun browse(
         order: PremiumOrder = PremiumOrder.LATEST,
         categorySlug: String = "",
+        channelSlug: String = "",
         page: Int = 1,
     ): List<PremiumVideo> = withContext(Dispatchers.IO) {
         val url = when {
-            categorySlug.isNotBlank() && page <= 1 -> "$base/categories/$categorySlug/"
-            categorySlug.isNotBlank() -> "$base/categories/$categorySlug/$page/"
+            channelSlug.isNotBlank() -> {
+                val baseCh = "$base/sites/$channelSlug/"
+                when {
+                    order == PremiumOrder.POPULAR && page <= 1 -> "${baseCh}most-popular/"
+                    order == PremiumOrder.POPULAR -> "${baseCh}most-popular/$page/"
+                    order == PremiumOrder.TOP_RATED && page <= 1 -> "${baseCh}top-rated/"
+                    order == PremiumOrder.TOP_RATED -> "${baseCh}top-rated/$page/"
+                    page <= 1 -> baseCh
+                    else -> "$baseCh$page/"
+                }
+            }
+            categorySlug.isNotBlank() -> {
+                val baseCat = "$base/categories/$categorySlug/"
+                when {
+                    order == PremiumOrder.POPULAR && page <= 1 -> "${baseCat}most-popular/"
+                    order == PremiumOrder.POPULAR -> "${baseCat}most-popular/$page/"
+                    order == PremiumOrder.TOP_RATED && page <= 1 -> "${baseCat}top-rated/"
+                    order == PremiumOrder.TOP_RATED -> "${baseCat}top-rated/$page/"
+                    page <= 1 -> baseCat
+                    else -> "$baseCat$page/"
+                }
+            }
             page <= 1 -> "$base${order.path}"
             else -> "$base${order.path}$page/"
         }
         parseList(CyrozenHttp.getText(url, referer = "$base/", useCache = true))
     }
 
-    suspend fun search(query: String, page: Int = 1): List<PremiumVideo> = withContext(Dispatchers.IO) {
-        val q = URLEncoder.encode(query.trim().replace(" ", "-"), "UTF-8")
-        val url = if (page <= 1) "$base/search/$q/" else "$base/search/$q/$page/"
+    suspend fun search(
+        query: String,
+        order: PremiumOrder = PremiumOrder.POPULAR,
+        page: Int = 1,
+    ): List<PremiumVideo> = withContext(Dispatchers.IO) {
+        val q = URLEncoder.encode(query.trim().replace(Regex("""\s+"""), "-"), "UTF-8")
+        val suffix = order.searchSuffix
+        val url = if (page <= 1) "$base/search/$q/$suffix" else "$base/search/$q/$suffix$page/"
         parseList(CyrozenHttp.getText(url, referer = "$base/", useCache = true))
+    }
+
+    suspend fun fetchAllChannels(maxPages: Int = 6): List<PremiumChannel> = withContext(Dispatchers.IO) {
+        val out = LinkedHashMap<String, PremiumChannel>()
+        for (p in 1..maxPages) {
+            val url = if (p == 1) "$base/sites/total-videos/" else "$base/sites/total-videos/$p/"
+            val html = runCatching { CyrozenHttp.getText(url, referer = "$base/", useCache = true) }.getOrNull() ?: break
+            val doc = Jsoup.parse(html, base)
+            var foundOnPage = 0
+            doc.select("a[href*=/sites/]").forEach { a ->
+                val href = a.absUrl("href")
+                val slug = siteSlugRegex.find(href)?.groupValues?.get(1) ?: return@forEach
+                if (slug in ignoredSlugs || slug.all { it.isDigit() }) return@forEach
+                val rawName = a.attr("title").ifBlank { a.selectFirst(".title, strong, span")?.text().orEmpty() }.ifBlank { a.text() }.trim()
+                val cleanName = rawName.replace(Regex("""\s+\d+\s+videos?$""", RegexOption.IGNORE_CASE), "").trim()
+                    .ifBlank { slug.replace("-", " ").replaceFirstChar { it.uppercase() } }
+                if (slug !in out) {
+                    out[slug] = PremiumChannel(slug, cleanName)
+                    foundOnPage++
+                }
+            }
+            if (foundOnPage == 0) break
+        }
+        out.values.toList()
     }
 
     suspend fun resolveStreams(videoUrl: String, titleHint: String): VideoStreams = withContext(Dispatchers.IO) {
@@ -98,8 +169,11 @@ class PremiumPornRepository {
 
     private fun parseList(html: String): List<PremiumVideo> {
         val doc = Jsoup.parse(html, base)
+        // Skip the top "Watched Right Now" block so search/channel/sort results are exact
+        val containers = doc.select("div.margin-fix:not([id*=watched_right_now])")
+        val items = if (containers.isNotEmpty()) containers.select("div.item") else doc.select("div.item")
         val out = mutableListOf<PremiumVideo>()
-        doc.select("div.item").forEach { el ->
+        items.forEach { el ->
             val link = el.selectFirst("a[href*=/videos/]") ?: return@forEach
             val url = link.absUrl("href")
             if (url.isBlank()) return@forEach
@@ -116,7 +190,8 @@ class PremiumPornRepository {
             ).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
             if (title.isBlank()) return@forEach
             val dur = el.selectFirst("span.duration")?.text()?.replace("Full Video", "", ignoreCase = true)?.trim().orEmpty()
-            out += PremiumVideo(id = id, title = title, url = url, thumbUrl = thumb, durationText = dur)
+            val views = el.selectFirst(".views")?.text()?.trim().orEmpty()
+            out += PremiumVideo(id = id, title = title, url = url, thumbUrl = thumb, durationText = dur, viewsText = views)
         }
         return out
     }
