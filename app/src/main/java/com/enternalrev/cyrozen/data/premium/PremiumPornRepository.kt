@@ -4,6 +4,9 @@ import com.enternalrev.cyrozen.core.network.CyrozenHttp
 import com.enternalrev.cyrozen.data.phtv.StreamSource
 import com.enternalrev.cyrozen.data.phtv.VideoStreams
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import java.net.URLEncoder
@@ -49,6 +52,8 @@ object PremiumCategories {
         "POV" to "pov",
         "Latina" to "latina",
         "Threesome" to "threesome",
+        "Squirt" to "squirt",
+        "Lingerie" to "lingerie",
         "4K" to "4k",
     )
 
@@ -87,6 +92,9 @@ class PremiumPornRepository {
     private val modelSlugRegex = Regex("""/models/([a-z0-9-]+)/?$""")
     private val ignoredSlugs = setOf("title-az", "title-za", "top-rated", "total-videos")
 
+    @Volatile
+    private var cachedModels: List<PremiumModel> = emptyList()
+
     suspend fun browse(
         order: PremiumOrder = PremiumOrder.LATEST,
         categorySlug: String = "",
@@ -124,14 +132,13 @@ class PremiumPornRepository {
         parseList(CyrozenHttp.getText(url, referer = "$base/", useCache = true))
     }
 
-    suspend fun fetchAllChannels(maxPages: Int = 12): List<PremiumChannel> = withContext(Dispatchers.IO) {
+    suspend fun fetchAllChannels(maxPages: Int = 15): List<PremiumChannel> = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, PremiumChannel>()
         for (p in 1..maxPages) {
             val url = if (p == 1) "$base/sites/total-videos/" else "$base/sites/total-videos/$p/"
             val html = runCatching { CyrozenHttp.getText(url, referer = "$base/", useCache = true) }.getOrNull() ?: break
             val doc = Jsoup.parse(html, base)
             var foundOnPage = 0
-            // Parse only the site listing items, ignoring navigation "See all" links
             val anchors = doc.select("div.list-channels a[href*=/sites/], div.list-sponsors a[href*=/sites/], div.item a[href*=/sites/], a[href*=/sites/]")
             anchors.forEach { a ->
                 val href = a.absUrl("href")
@@ -156,17 +163,87 @@ class PremiumPornRepository {
         out.values.toList()
     }
 
-    suspend fun fetchModels(query: String = "", page: Int = 1): List<PremiumModel> = withContext(Dispatchers.IO) {
-        val url = when {
-            query.isNotBlank() -> "$base/models/?q=${URLEncoder.encode(query.trim(), "UTF-8")}"
-            page <= 1 -> "$base/models/"
-            else -> "$base/models/$page/"
-        }
-        val html = CyrozenHttp.getText(url, referer = "$base/", useCache = true)
-        val doc = Jsoup.parse(html, base)
+    suspend fun loadTopModels(pages: Int = 20): List<PremiumModel> = withContext(Dispatchers.IO) {
+        if (cachedModels.size >= 200) return@withContext cachedModels
         val out = LinkedHashMap<String, PremiumModel>()
-        val cards = doc.select("#custom_list_models_models_list_items a.item, div.list-models a.item")
-        cards.forEach { a ->
+        coroutineScope {
+            (1..pages).chunked(5).forEach { batch ->
+                val htmls = batch.map { p ->
+                    async {
+                        val u = if (p == 1) "$base/models/total-videos/" else "$base/models/total-videos/$p/"
+                        runCatching { CyrozenHttp.getText(u, referer = "$base/", useCache = true) }.getOrNull()
+                    }
+                }.awaitAll()
+                htmls.filterNotNull().forEach { html ->
+                    parseModelCards(html).forEach { m ->
+                        if (m.slug !in out) out[m.slug] = m
+                    }
+                }
+            }
+        }
+        val list = out.values.toList()
+        if (list.isNotEmpty()) cachedModels = list
+        list
+    }
+
+    suspend fun searchModels(query: String): List<PremiumModel> = withContext(Dispatchers.IO) {
+        val q = query.trim().lowercase()
+        val baseList = loadTopModels()
+        if (q.isBlank()) return@withContext baseList
+
+        val tokens = q.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val localMatches = baseList.filter { m ->
+            val n = m.name.lowercase()
+            n.contains(q) || tokens.all { t -> n.contains(t) || m.slug.contains(t) }
+        }
+
+        // Also discover models from /search/<query>/ if fewer than 5 local matches
+        if (localMatches.size >= 5) return@withContext localMatches
+
+        val discovered = LinkedHashMap<String, PremiumModel>()
+        localMatches.forEach { discovered[it.slug] = it }
+
+        val encoded = URLEncoder.encode(q.replace(Regex("""\s+"""), "-"), "UTF-8")
+        val searchHtml = runCatching { CyrozenHttp.getText("$base/search/$encoded/", referer = "$base/", useCache = true) }.getOrNull()
+        if (searchHtml != null) {
+            val doc = Jsoup.parse(searchHtml, base)
+            val candidateSlugs = doc.select("a[href*=/models/]").mapNotNull { a ->
+                val slug = modelSlugRegex.find(a.absUrl("href"))?.groupValues?.get(1) ?: return@mapNotNull null
+                val text = a.text().trim()
+                if (slug in discovered || text.startsWith("see all", ignoreCase = true)) return@mapNotNull null
+                slug to text
+            }.filter { (slug, text) ->
+                val low = "${text.lowercase()} $slug"
+                tokens.any { t -> low.contains(t.take(4)) }
+            }.distinctBy { it.first }.take(8)
+
+            coroutineScope {
+                candidateSlugs.map { (slug, nameHint) ->
+                    async { fetchModelProfile(slug, nameHint) }
+                }.awaitAll().filterNotNull().forEach { m ->
+                    discovered[m.slug] = m
+                }
+            }
+        }
+
+        discovered.values.toList()
+    }
+
+    private fun fetchModelProfile(slug: String, nameHint: String): PremiumModel? {
+        val html = runCatching { CyrozenHttp.getText("$base/models/$slug/", referer = "$base/", useCache = true) }.getOrNull()
+            ?: return null
+        val doc = Jsoup.parse(html, base)
+        val name = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { nameHint } ?: nameHint
+        val avatar = doc.selectFirst("img[src*=/contents/models/], img[data-original*=/contents/models/]")?.let { img ->
+            img.absUrl("data-original").ifBlank { img.absUrl("src") }
+        }.orEmpty()
+        return PremiumModel(slug = slug, name = name, avatarUrl = avatar)
+    }
+
+    private fun parseModelCards(html: String): List<PremiumModel> {
+        val doc = Jsoup.parse(html, base)
+        val out = mutableListOf<PremiumModel>()
+        doc.select("#custom_list_models_models_list_items a.item, div.list-models a.item").forEach { a ->
             val href = a.absUrl("href")
             val slug = modelSlugRegex.find(href)?.groupValues?.get(1) ?: return@forEach
             val name = a.attr("title").ifBlank { a.selectFirst("strong, .title")?.text().orEmpty() }.ifBlank { a.text() }.trim()
@@ -177,14 +254,9 @@ class PremiumPornRepository {
                 .firstOrNull()
                 .orEmpty()
             val count = a.selectFirst(".videos")?.text()?.trim().orEmpty()
-            if (slug !in out) {
-                out[slug] = PremiumModel(slug = slug, name = name, avatarUrl = avatar, videoCount = count)
-            }
+            out += PremiumModel(slug = slug, name = name, avatarUrl = avatar, videoCount = count)
         }
-        val qLower = query.trim().lowercase()
-        val list = out.values.toList()
-        if (qLower.isBlank()) list
-        else list.sortedByDescending { it.name.lowercase().contains(qLower) }
+        return out
     }
 
     suspend fun resolveStreams(videoUrl: String, titleHint: String): VideoStreams = withContext(Dispatchers.IO) {

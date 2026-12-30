@@ -1,6 +1,7 @@
 package com.enternalrev.cyrozen.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,15 +12,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.enternalrev.cyrozen.data.nclient.DoujinDetail
 import com.enternalrev.cyrozen.data.nclient.DoujinGallery
@@ -79,6 +84,8 @@ fun DoujinTab(
     var selectedTagQuery by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
+    var showTagPicker by remember { mutableStateOf(false) }
+    var tagSearch by remember { mutableStateOf("") }
 
     var items by remember { mutableStateOf<List<DoujinGallery>>(emptyList()) }
     var page by remember { mutableIntStateOf(1) }
@@ -122,14 +129,93 @@ fun DoujinTab(
         load(reset = true)
     }
 
-    LaunchedEffect(gridState, items.size, loading, loadingMore) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            Triple(
+                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0,
+                items.size,
+                loading || loadingMore,
+            )
+        }
             .distinctUntilChanged()
-            .collect { lastIdx ->
-                if (items.isNotEmpty() && lastIdx >= items.size - 6 && !loading && !loadingMore) {
+            .collect { (lastIdx, total, busy) ->
+                if (total > 0 && lastIdx >= total - 8 && !busy) {
                     load(reset = false)
                 }
             }
+    }
+
+    if (showTagPicker) {
+        val c = LocalNothingColors.current
+        Dialog(onDismissRequest = { showTagPicker = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.78f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+            ) {
+                Text("ALL TAGS (${DoujinTags.ALL_TAGS.size})", fontFamily = DotoFont, fontWeight = FontWeight.Black, fontSize = 14.sp, color = c.textPrimary)
+                Spacer(Modifier.height(8.dp))
+                NothingSearchBar(
+                    query = tagSearch,
+                    placeholder = "Search tag (e.g. large breasts)...",
+                    onQueryChange = { tagSearch = it },
+                    onSearch = {},
+                    onClear = { tagSearch = "" },
+                )
+                Spacer(Modifier.height(8.dp))
+                val filtered = remember(tagSearch) {
+                    val q = tagSearch.trim().lowercase()
+                    if (q.isEmpty()) DoujinTags.ALL_TAGS
+                    else DoujinTags.ALL_TAGS.filter { it.first.lowercase().contains(q) || it.second.lowercase().contains(q) }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    val tTrim = tagSearch.trim()
+                    if (tTrim.isNotBlank()) {
+                        item {
+                            val customTag = if (tTrim.contains(":")) tTrim else "tag:\"${tTrim.lowercase()}\""
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.accent)
+                                    .clickable {
+                                        activeQuery = ""
+                                        selectedTagQuery = customTag
+                                        showTagPicker = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                            ) {
+                                Text("SEARCH TAG: ${tTrim.uppercase()}", fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                            }
+                        }
+                    }
+                    items(filtered, key = { it.first }) { (label, tagQ) ->
+                        val isSel = selectedTagQuery == tagQ
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSel) c.textPrimary else c.card)
+                                .clickable {
+                                    activeQuery = ""
+                                    selectedTagQuery = tagQ
+                                    showTagPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label.uppercase(), fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (isSel) c.bg else c.textPrimary)
+                            if (isSel) Text("ACTIVE", fontFamily = MonoFont, fontSize = 10.sp, color = c.accent)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -179,6 +265,12 @@ fun DoujinTab(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            NothingChip(
+                label = "+ ALL TAGS",
+                selected = selectedTagQuery.isNotBlank() && DoujinTags.PRESETS.none { it.second == selectedTagQuery },
+                onClick = { showTagPicker = true },
+                accentDot = true,
+            )
             DoujinTags.PRESETS.forEach { (label, tagQ) ->
                 NothingChip(
                     label = label,

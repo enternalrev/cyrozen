@@ -114,7 +114,7 @@ fun PremiumPornTab(
     LaunchedEffect(showModelPicker, modelSearch) {
         if (!showModelPicker) return@LaunchedEffect
         loadingModels = true
-        runCatching { repo.fetchModels(modelSearch) }
+        runCatching { repo.searchModels(modelSearch) }
             .onSuccess {
                 modelsList = it
                 loadingModels = false
@@ -431,25 +431,36 @@ fun PremiumPornTab(
         }
 
         AnimatedVisibility(visible = selectedModel != null || selectedChannel.slug.isNotBlank()) {
-            val activeLabel = selectedModel?.let { "MODEL: ${it.name.uppercase()}" }
-                ?: "CHANNEL: ${selectedChannel.name.uppercase()}"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(c.surface)
-                    .border(1.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .border(1.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(activeLabel, fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = c.accent)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    selectedModel?.avatarUrl?.takeIf { it.isNotBlank() }?.let { av ->
+                        AsyncImage(
+                            model = av,
+                            contentDescription = selectedModel?.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(28.dp).clip(CircleShape).background(c.card),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    val activeLabel = selectedModel?.let { "MODEL: ${it.name.uppercase()}" }
+                        ?: "CHANNEL: ${selectedChannel.name.uppercase()}"
+                    Text(activeLabel, fontFamily = DotoFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = c.accent)
+                }
                 Icon(
                     Icons.Outlined.Close,
                     contentDescription = "Clear filter",
                     tint = c.textPrimary,
-                    modifier = Modifier.size(16.dp).clickable {
+                    modifier = Modifier.size(18.dp).clickable {
                         selectedModel = null
                         selectedChannel = PremiumCategories.FEATURED_CHANNELS.first()
                     },
