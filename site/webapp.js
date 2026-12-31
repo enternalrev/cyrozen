@@ -163,6 +163,7 @@ async function loadFeed(reset) {
         badge: v.length_min || '',
         meta: `${v.views || 0} views`,
         url: v.url,
+        embed: v.embed || `https://www.eporner.com/embed/${v.id}/`,
       }));
     } else if (state.tab === 'PREMIUM') {
       let url;
@@ -248,6 +249,7 @@ async function loadFeed(reset) {
         badge: v.length_min || '',
         meta: `${v.views || 0} views`,
         url: v.url,
+        embed: v.embed || `https://www.eporner.com/embed/${v.id}/`,
       }));
     }
 
@@ -311,25 +313,31 @@ async function openItem(item) {
 
   try {
     if (item.kind === 'eporner' || item.kind === 'premium') {
-      const html = await fetchSmart(item.url, false);
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const sources = [];
-      if (item.kind === 'eporner') {
-        doc.querySelectorAll('span.download-h264 a, span.download-av1 a').forEach(a => {
-          const href = a.getAttribute('href') || '';
-          if (!href) return;
-          const full = href.startsWith('http') ? href : `https://www.eporner.com${href}`;
-          const q = (href.match(/(\d+)p/) || [])[1] || 'HD';
-          sources.push({ label: `${q}p`, url: full });
-        });
-      } else {
-        const matches = html.match(/https?:\/\/[^\s"'<>]+?\/get_file\/[^\s"'<>]+?\.mp4\//g) || [];
-        [...new Set(matches)].forEach(u => {
-          const q = (u.match(/_(\d+)m\.mp4/) || [])[1] || 'HD';
-          sources.push({ label: `${q}p`, url: u });
-        });
-      }
+      let sources = [];
+      try {
+        const html = await fetchSmart(item.url, false);
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        if (item.kind === 'eporner') {
+          doc.querySelectorAll('span.download-h264 a, span.download-av1 a').forEach(a => {
+            const href = a.getAttribute('href') || '';
+            if (!href) return;
+            const full = href.startsWith('http') ? href : `https://www.eporner.com${href}`;
+            const q = (href.match(/(\d+)p/) || [])[1] || 'HD';
+            sources.push({ label: `${q}p`, url: full });
+          });
+        } else {
+          const matches = html.match(/https?:\/\/[^\s"'<>]+?\/get_file\/[^\s"'<>]+?\.mp4\//g) || [];
+          [...new Set(matches)].forEach(u => {
+            const q = (u.match(/_(\d+)m\.mp4/) || [])[1] || 'HD';
+            sources.push({ label: `${q}p`, url: u });
+          });
+        }
+      } catch (_) {}
 
+      if (!sources.length && item.embed) {
+        bodyEl.innerHTML = `<iframe class="video-player" style="height:56vh;border:none;" src="${item.embed}" allowfullscreen></iframe>`;
+        return;
+      }
       if (!sources.length) {
         bodyEl.innerHTML = `<div class="status-box">STREAM NOT FOUND IN BROWSER.<br><br><a class="btn-primary" href="${item.url}" target="_blank" rel="noopener">OPEN SOURCE PAGE</a></div>`;
         return;
