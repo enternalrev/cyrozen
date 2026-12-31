@@ -9,15 +9,15 @@ const TABS = [
 
 const EPORNER_CATS = ['all', 'big boobs', 'ebony', 'asian', 'milf', 'lesbian', 'pov', 'anal', '4k', 'hentai'];
 const PREMIUM_CATS = [
-  ['ALL', ''], ['BIG BOOBS', 'big-tits'], ['BLACK SKIN', 'ebony'], ['ASIAN', 'asian'],
-  ['MILF', 'milf'], ['BRAZZERS', 'site:brazzers2'], ['NAUGHTY AMERICA', 'site:naughty-america'],
-  ['BLACKED', 'site:blacked'], ['4K', '4k'],
+  ['ALL', '4k'], ['BRAZZERS', 'brazzers'], ['NAUGHTY AMERICA', 'naughty america'],
+  ['BLACKED', 'blacked'], ['TUSHY', 'tushy'], ['VIXEN', 'vixen'],
+  ['BIG BOOBS', 'big boobs'], ['BLACK SKIN', 'ebony'], ['ASIAN', 'asian'], ['MILF', 'milf'],
 ];
-const MANGA_FILTERS = [['ALL', ''], ['MANGA', 'ja'], ['MANHWA', 'ko'], ['MANHUA', 'zh']];
+const MANGA_FILTERS = [['ALL', ''], ['MANGA', 'JP'], ['MANHWA', 'KR'], ['MANHUA', 'CN']];
 const DOUJIN_TAGS = [
-  ['ALL', ''], ['LARGE BREASTS', 'tag:"big breasts"'], ['DARK SKIN', 'tag:"dark skin"'],
-  ['FULL COLOR', 'tag:"full color"'], ['UNCENSORED', 'tag:uncensored'], ['MILF', 'tag:milf'],
-  ['AHEGAO', 'tag:ahegao'], ['ENGLISH', 'language:english'],
+  ['ALL', 'comic'], ['LARGE BREASTS', 'large_breasts'], ['DARK SKIN', 'dark_skin'],
+  ['FULL COLOR', 'full_color'], ['UNCENSORED', 'uncensored'], ['MILF', 'milf'],
+  ['AHEGAO', 'ahegao'], ['TRANSLATED', 'translated'], ['YURI', 'yuri'],
 ];
 
 const state = {
@@ -42,25 +42,10 @@ function saveBookmarks() {
   localStorage.setItem('cyrozen_web_bookmarks', JSON.stringify(state.bookmarks));
 }
 
-async function fetchSmart(url, expectJson = false) {
-  const attempts = [
-    url,
-    `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
-    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-  ];
-  let lastErr = null;
-  for (const target of attempts) {
-    try {
-      const res = await fetch(target);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      if (expectJson) return JSON.parse(text);
-      return text;
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr || new Error('Network error');
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, { ...options, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 function renderDock() {
@@ -86,39 +71,41 @@ function renderChips() {
   p.innerHTML = '';
   s.innerHTML = '';
 
-  if (state.tab === 'EPORNER') {
+  if (state.tab === 'EPORNER' || state.tab === 'PREMIUM' || state.tab === 'VIDEOS' || state.tab === 'HENTAI') {
     [['POPULAR', 'most-popular'], ['HOT', 'top-weekly'], ['RATED', 'top-rated'], ['NEW', 'latest']].forEach(([lbl, val]) => {
       p.appendChild(makeChip(lbl, state.sort === val, () => { state.sort = val; loadFeed(true); }));
     });
+  }
+
+  if (state.tab === 'EPORNER') {
     EPORNER_CATS.forEach(cat => {
       const active = (state.filter || 'all') === cat && !state.query;
       s.appendChild(makeChip(cat.toUpperCase(), active, () => { state.query = ''; state.filter = cat; loadFeed(true); }));
     });
   } else if (state.tab === 'PREMIUM') {
-    [['NEW', ''], ['POPULAR', 'most-popular/'], ['RATED', 'top-rated/']].forEach(([lbl, val]) => {
-      p.appendChild(makeChip(lbl, state.sort === val, () => { state.sort = val; loadFeed(true); }));
-    });
     PREMIUM_CATS.forEach(([lbl, val]) => {
-      s.appendChild(makeChip(lbl, state.filter === val && !state.query, () => { state.query = ''; state.filter = val; loadFeed(true); }));
+      const active = (state.filter || '4k') === val && !state.query;
+      s.appendChild(makeChip(lbl, active, () => { state.query = ''; state.filter = val; loadFeed(true); }));
+    });
+  } else if (state.tab === 'VIDEOS') {
+    ['trending', 'big boobs', 'ebony', 'asian', 'milf', 'lesbian', 'pov', 'anal'].forEach(tag => {
+      s.appendChild(makeChip(tag.toUpperCase(), (state.filter || 'trending') === tag && !state.query, () => { state.query = ''; state.filter = tag; loadFeed(true); }));
+    });
+  } else if (state.tab === 'HENTAI') {
+    ['hentai', 'uncensored hentai', '3d hentai', 'ahegao', 'dark skin hentai', 'milf hentai', 'futanari'].forEach(tag => {
+      s.appendChild(makeChip(tag.toUpperCase(), (state.filter || 'hentai') === tag && !state.query, () => { state.query = ''; state.filter = tag; loadFeed(true); }));
     });
   } else if (state.tab === 'MANGA') {
     MANGA_FILTERS.forEach(([lbl, val]) => {
       p.appendChild(makeChip(lbl, state.filter === val, () => { state.filter = val; loadFeed(true); }));
     });
+    ['Action', 'Romance', 'Fantasy', 'Comedy', 'Drama', 'Horror', 'Sci-Fi'].forEach(g => {
+      s.appendChild(makeChip(g.toUpperCase(), state.query === g, () => { state.query = state.query === g ? '' : g; loadFeed(true); }));
+    });
   } else if (state.tab === 'DOUJIN') {
-    [['RECENT', ''], ['TODAY', 'popular-today'], ['WEEK', 'popular-week'], ['ALL TIME', 'popular']].forEach(([lbl, val]) => {
-      p.appendChild(makeChip(lbl, state.sort === val, () => { state.sort = val; loadFeed(true); }));
-    });
     DOUJIN_TAGS.forEach(([lbl, val]) => {
-      s.appendChild(makeChip(lbl, state.filter === val && !state.query, () => { state.query = ''; state.filter = val; loadFeed(true); }));
-    });
-  } else if (state.tab === 'VIDEOS') {
-    ['trending', 'big boobs', 'ebony', 'asian', 'milf', 'hentai'].forEach(tag => {
-      p.appendChild(makeChip(tag.toUpperCase(), (state.filter || 'trending') === tag, () => { state.filter = tag; loadFeed(true); }));
-    });
-  } else if (state.tab === 'HENTAI') {
-    ['hentai', 'uncensored hentai', '3d hentai', 'ahegao', 'dark skin hentai', 'milf hentai'].forEach(tag => {
-      p.appendChild(makeChip(tag.toUpperCase(), (state.filter || 'hentai') === tag, () => { state.filter = tag; loadFeed(true); }));
+      const active = (state.filter || 'comic') === val && !state.query;
+      p.appendChild(makeChip(lbl, active, () => { state.query = ''; state.filter = val; loadFeed(true); }));
     });
   }
 }
@@ -129,6 +116,21 @@ function makeChip(label, active, onClick) {
   el.textContent = label;
   el.onclick = onClick;
   return el;
+}
+
+async function fetchEporner(query, order, page) {
+  const q = encodeURIComponent(query || 'all');
+  const data = await fetchJson(`https://www.eporner.com/api/v2/video/search/?query=${q}&per_page=40&page=${page}&thumbsize=medium&order=${order}&gay=1&lq=1&format=json`);
+  return (data.videos || []).map(v => ({
+    kind: 'eporner',
+    id: v.id,
+    title: v.title,
+    thumb: v.default_thumb?.src || '',
+    badge: v.length_min || '',
+    meta: `${Number(v.views || 0).toLocaleString()} views`,
+    url: v.url,
+    embed: v.embed || `https://www.eporner.com/embed/${v.id}/`,
+  }));
 }
 
 async function loadFeed(reset) {
@@ -151,106 +153,73 @@ async function loadFeed(reset) {
 
   try {
     let list = [];
+    const order = ['most-popular', 'top-weekly', 'top-rated', 'latest'].includes(state.sort) ? state.sort : 'most-popular';
+
     if (state.tab === 'EPORNER') {
-      const q = encodeURIComponent(state.query || state.filter || 'all');
-      const order = ['most-popular', 'top-weekly', 'top-rated', 'latest'].includes(state.sort) ? state.sort : 'most-popular';
-      const data = await fetchSmart(`https://www.eporner.com/api/v2/video/search/?query=${q}&per_page=40&page=${state.page}&thumbsize=medium&order=${order}&gay=1&lq=1&format=json`, true);
-      list = (data.videos || []).map(v => ({
-        kind: 'eporner',
-        id: v.id,
-        title: v.title,
-        thumb: v.default_thumb?.src || '',
-        badge: v.length_min || '',
-        meta: `${v.views || 0} views`,
-        url: v.url,
-        embed: v.embed || `https://www.eporner.com/embed/${v.id}/`,
-      }));
+      list = await fetchEporner(state.query || state.filter || 'all', order, state.page);
     } else if (state.tab === 'PREMIUM') {
-      let url;
-      const sortSeg = ['most-popular/', 'top-rated/'].includes(state.sort) ? state.sort : '';
-      if (state.query) {
-        const q = encodeURIComponent(state.query.trim().replace(/\s+/g, '-'));
-        url = `https://www.freepornvideos.xxx/search/${q}/${sortSeg}${state.page > 1 ? state.page + '/' : ''}`;
-      } else if (state.filter.startsWith('site:')) {
-        const slug = state.filter.slice(5);
-        url = `https://www.freepornvideos.xxx/sites/${slug}/${sortSeg}${state.page > 1 ? state.page + '/' : ''}`;
-      } else if (state.filter) {
-        url = `https://www.freepornvideos.xxx/categories/${state.filter}/${sortSeg}${state.page > 1 ? state.page + '/' : ''}`;
-      } else {
-        const base = sortSeg ? `/${sortSeg}` : '/latest-updates/';
-        url = `https://www.freepornvideos.xxx${base}${state.page > 1 ? state.page + '/' : ''}`;
-      }
-      const html = await fetchSmart(url, false);
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      doc.querySelectorAll('div.margin-fix:not([id*=watched_right_now]) div.item').forEach(el => {
-        const a = el.querySelector('a[href*="/videos/"]');
-        const img = el.querySelector('img');
-        if (!a) return;
-        const thumb = img?.getAttribute('data-src') || img?.getAttribute('src') || '';
-        const dur = el.querySelector('.duration')?.textContent?.replace(/Full Video/i, '').trim() || '';
-        list.push({
-          kind: 'premium',
-          id: a.href,
-          title: a.getAttribute('title') || img?.getAttribute('alt') || 'Video',
-          thumb,
-          badge: dur,
-          meta: 'HD / 4K',
-          url: a.getAttribute('href'),
-        });
-      });
+      list = await fetchEporner(state.query || state.filter || '4k', order, state.page);
+    } else if (state.tab === 'VIDEOS') {
+      const f = state.filter === 'trending' ? 'all' : (state.filter || 'all');
+      list = await fetchEporner(state.query || f, order, state.page);
+    } else if (state.tab === 'HENTAI') {
+      const q = state.query ? `hentai ${state.query}` : (state.filter || 'hentai');
+      list = await fetchEporner(q, order, state.page);
     } else if (state.tab === 'MANGA') {
-      const offset = (state.page - 1) * 24;
-      const ratingQ = state.safeMode ? '&contentRating[]=safe' : '&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica';
-      const langQ = state.filter ? `&originalLanguage[]=${state.filter}` : '';
-      const qParam = state.query ? `&title=${encodeURIComponent(state.query)}` : '&order[followedCount]=desc';
-      const data = await fetchSmart(`https://api.mangadex.org/manga?limit=24&offset=${offset}&includes[]=cover_art${ratingQ}${langQ}${qParam}`, true);
-      list = (data.data || []).map(m => {
-        const rel = (m.relationships || []).find(r => r.type === 'cover_art');
-        const file = rel?.attributes?.fileName || '';
-        const titleObj = m.attributes?.title || {};
-        const title = titleObj.en || Object.values(titleObj)[0] || 'Untitled';
-        return {
-          kind: 'manga',
-          id: m.id,
-          title,
-          thumb: file ? `https://uploads.mangadex.org/covers/${m.id}/${file}.256.jpg` : '',
-          topBadge: (m.attributes?.originalLanguage || 'ja').toUpperCase(),
-          badge: (m.attributes?.status || '').toUpperCase(),
-          meta: '',
-        };
+      const gql = `
+        query ($page: Int, $search: String, $country: CountryCode, $isAdult: Boolean) {
+          Page(page: $page, perPage: 24) {
+            media(type: MANGA, sort: POPULARITY_DESC, search: $search, countryOfOrigin: $country, isAdult: $isAdult) {
+              id
+              countryOfOrigin
+              status
+              chapters
+              description(asHtml: false)
+              genres
+              title { english romaji }
+              coverImage { large }
+              siteUrl
+            }
+          }
+        }`;
+      const vars = {
+        page: state.page,
+        search: state.query || undefined,
+        country: state.filter || undefined,
+        isAdult: state.safeMode ? false : undefined,
+      };
+      const data = await fetchJson('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: gql, variables: vars }),
       });
+      list = (data.data?.Page?.media || []).map(m => ({
+        kind: 'manga',
+        id: m.id,
+        title: m.title?.english || m.title?.romaji || 'Untitled',
+        thumb: m.coverImage?.large || '',
+        topBadge: m.countryOfOrigin === 'KR' ? 'MANHWA' : m.countryOfOrigin === 'CN' ? 'MANHUA' : 'MANGA',
+        badge: (m.status || '').replace('_', ' '),
+        meta: (m.genres || []).slice(0, 3).join(' · '),
+        description: (m.description || '').replace(/<[^>]+>/g, ''),
+        siteUrl: m.siteUrl,
+      }));
     } else if (state.tab === 'DOUJIN') {
-      const sortQ = state.sort ? `&sort=${state.sort}` : '';
-      const qVal = state.query || state.filter;
-      const url = qVal
-        ? `https://nhentai.net/api/v2/search?query=${encodeURIComponent(qVal)}&page=${state.page}${sortQ}`
-        : (state.sort
-            ? `https://nhentai.net/api/v2/search?query=-nclientv3&page=${state.page}&sort=${state.sort}`
-            : `https://nhentai.net/api/v2/galleries?page=${state.page}`);
-      const data = await fetchSmart(url, true);
-      list = (data.result || []).map(g => ({
-        kind: 'doujin',
-        id: g.id,
-        title: g.title?.pretty || g.title?.english || g.english_title || `#${g.id}`,
-        thumb: g.thumbnail?.startsWith('http') ? g.thumbnail : `https://t1.nhentai.net/${(g.thumbnail || `galleries/${g.media_id}/thumb.jpg`).replace(/^\//, '')}`,
-        topBadge: `#${g.id}`,
-        badge: g.num_pages ? `${g.num_pages}P` : '',
-        meta: '',
-      }));
-    } else {
-      // VIDEOS / HENTAI via Eporner search index for reliable CORS-free browser playback
-      const q = encodeURIComponent(state.query || state.filter || (state.tab === 'HENTAI' ? 'hentai' : 'all'));
-      const data = await fetchSmart(`https://www.eporner.com/api/v2/video/search/?query=${q}&per_page=40&page=${state.page}&thumbsize=medium&order=most-popular&gay=1&lq=1&format=json`, true);
-      list = (data.videos || []).map(v => ({
-        kind: 'eporner',
-        id: v.id,
-        title: v.title,
-        thumb: v.default_thumb?.src || '',
-        badge: v.length_min || '',
-        meta: `${v.views || 0} views`,
-        url: v.url,
-        embed: v.embed || `https://www.eporner.com/embed/${v.id}/`,
-      }));
+      const rawTag = (state.query || state.filter || 'comic').trim().toLowerCase().replace(/\s+/g, '_');
+      const tags = rawTag === 'comic' ? 'comic' : `${rawTag} rating:explicit`;
+      const posts = await fetchJson(`https://danbooru.donmai.us/posts.json?limit=24&page=${state.page}&tags=${encodeURIComponent(tags)}`);
+      list = (posts || [])
+        .filter(p => p.file_url || p.large_file_url || p.preview_file_url)
+        .map(p => ({
+          kind: 'doujin',
+          id: p.id,
+          title: (p.tag_string_character || p.tag_string_copyright || p.tag_string_general || `#${p.id}`).replace(/_/g, ' ').slice(0, 60),
+          thumb: p.preview_file_url || p.large_file_url || p.file_url,
+          fullUrl: p.large_file_url || p.file_url,
+          topBadge: `#${p.id}`,
+          badge: (p.file_ext || 'IMG').toUpperCase(),
+          meta: (p.tag_string_artist || '').replace(/_/g, ' '),
+        }));
     }
 
     state.items = reset ? list : state.items.concat(list);
@@ -288,7 +257,7 @@ function renderCards(items, append) {
   });
 }
 
-async function openItem(item) {
+function openItem(item) {
   const backdrop = document.getElementById('modalBackdrop');
   const titleEl = document.getElementById('modalTitle');
   const actionsEl = document.getElementById('modalActions');
@@ -297,7 +266,6 @@ async function openItem(item) {
   backdrop.hidden = false;
   titleEl.textContent = item.title;
   actionsEl.innerHTML = '';
-  bodyEl.innerHTML = '<div class="status-box">LOADING...</div>';
 
   const bmBtn = document.createElement('button');
   bmBtn.className = 'chip';
@@ -311,81 +279,41 @@ async function openItem(item) {
   };
   actionsEl.appendChild(bmBtn);
 
-  try {
-    if (item.kind === 'eporner' || item.kind === 'premium') {
-      let sources = [];
-      try {
-        const html = await fetchSmart(item.url, false);
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        if (item.kind === 'eporner') {
-          doc.querySelectorAll('span.download-h264 a, span.download-av1 a').forEach(a => {
-            const href = a.getAttribute('href') || '';
-            if (!href) return;
-            const full = href.startsWith('http') ? href : `https://www.eporner.com${href}`;
-            const q = (href.match(/(\d+)p/) || [])[1] || 'HD';
-            sources.push({ label: `${q}p`, url: full });
-          });
-        } else {
-          const matches = html.match(/https?:\/\/[^\s"'<>]+?\/get_file\/[^\s"'<>]+?\.mp4\//g) || [];
-          [...new Set(matches)].forEach(u => {
-            const q = (u.match(/_(\d+)m\.mp4/) || [])[1] || 'HD';
-            sources.push({ label: `${q}p`, url: u });
-          });
-        }
-      } catch (_) {}
-
-      if (!sources.length && item.embed) {
-        bodyEl.innerHTML = `<iframe class="video-player" style="height:56vh;border:none;" src="${item.embed}" allowfullscreen></iframe>`;
-        return;
-      }
-      if (!sources.length) {
-        bodyEl.innerHTML = `<div class="status-box">STREAM NOT FOUND IN BROWSER.<br><br><a class="btn-primary" href="${item.url}" target="_blank" rel="noopener">OPEN SOURCE PAGE</a></div>`;
-        return;
-      }
-
-      bodyEl.innerHTML = `
-        <video class="video-player" id="webVideo" controls autoplay playsinline src="${sources[0].url}"></video>
-        <div class="chip-row" id="qualityRow"></div>
-      `;
-      const qRow = document.getElementById('qualityRow');
-      sources.forEach((s, i) => {
-        qRow.appendChild(makeChip(s.label, i === 0, () => {
-          const v = document.getElementById('webVideo');
-          const t = v.currentTime;
-          v.src = s.url;
-          v.currentTime = t;
-          v.play();
-        }));
-      });
-      const dl = document.createElement('a');
-      dl.className = 'chip';
-      dl.href = sources[0].url;
-      dl.target = '_blank';
-      dl.textContent = 'DOWNLOAD MP4';
-      qRow.appendChild(dl);
-    } else if (item.kind === 'manga') {
-      const feed = await fetchSmart(`https://api.mangadex.org/manga/${item.id}/feed?limit=60&translatedLanguage[]=en&order[chapter]=desc`, true);
-      const chs = (feed.data || []).filter(c => (c.attributes?.pages || 0) > 0);
-      bodyEl.innerHTML = chs.length ? '' : '<div class="status-box">NO ENGLISH CHAPTERS</div>';
-      chs.forEach(ch => {
-        const row = document.createElement('div');
-        row.className = 'chapter-row';
-        row.innerHTML = `<span>CH. ${ch.attributes.chapter || '?'} ${escapeHtml(ch.attributes.title || '')}</span><span>${ch.attributes.pages}P</span>`;
-        row.onclick = async () => {
-          bodyEl.innerHTML = '<div class="status-box">LOADING PAGES...</div>';
-          const srv = await fetchSmart(`https://api.mangadex.org/at-home/server/${ch.id}`, true);
-          const pages = (srv.chapter?.data || []).map(f => `${srv.baseUrl}/data/${srv.chapter.hash}/${f}`);
-          bodyEl.innerHTML = `<div class="reader-pages">${pages.map(p => `<img loading="lazy" src="${p}" />`).join('')}</div>`;
-        };
-        bodyEl.appendChild(row);
-      });
-    } else if (item.kind === 'doujin') {
-      const d = await fetchSmart(`https://nhentai.net/api/v2/galleries/${item.id}`, true);
-      const pages = (d.pages || []).map(p => p.path.startsWith('http') ? p.path : `https://i1.nhentai.net/${p.path.replace(/^\//, '')}`);
-      bodyEl.innerHTML = `<div class="reader-pages">${pages.map(p => `<img loading="lazy" src="${p}" />`).join('')}</div>`;
-    }
-  } catch (err) {
-    bodyEl.innerHTML = `<div class="status-box">ERROR: ${escapeHtml(err.message)}</div>`;
+  if (item.kind === 'eporner') {
+    const embedUrl = item.embed || `https://www.eporner.com/embed/${item.id}/`;
+    bodyEl.innerHTML = `
+      <iframe class="video-player" style="height:56vh;border:none;" src="${embedUrl}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+      <div class="chip-row">
+        <a class="chip active" href="${item.url}" target="_blank" rel="noopener">OPEN FULL PAGE</a>
+      </div>
+    `;
+  } else if (item.kind === 'manga') {
+    const qTitle = encodeURIComponent(item.title);
+    bodyEl.innerHTML = `
+      <div style="display:flex;gap:14px;align-items:flex-start;">
+        ${item.thumb ? `<img src="${item.thumb}" style="width:110px;border-radius:10px;border:1px solid var(--border);" />` : ''}
+        <div>
+          <div style="font-family:'Doto',monospace;font-weight:900;font-size:15px;">${escapeHtml(item.title)}</div>
+          <div style="font-size:11px;color:var(--accent);margin:6px 0;">${escapeHtml(item.topBadge)} · ${escapeHtml(item.badge)}</div>
+          <div style="font-size:11px;color:var(--muted);">${escapeHtml(item.meta)}</div>
+        </div>
+      </div>
+      ${item.description ? `<p style="font-size:12px;color:var(--muted);line-height:1.5;">${escapeHtml(item.description)}</p>` : ''}
+      <div class="chip-row">
+        <a class="btn-primary" href="https://mangadex.org/titles?q=${qTitle}" target="_blank" rel="noopener">READ ON MANGADEX</a>
+        <a class="btn-outline" href="${item.siteUrl || `https://anilist.co/manga/${item.id}`}" target="_blank" rel="noopener">ANILIST INFO</a>
+      </div>
+    `;
+  } else if (item.kind === 'doujin') {
+    bodyEl.innerHTML = `
+      <div class="reader-pages">
+        <img src="${item.fullUrl || item.thumb}" alt="" />
+      </div>
+      <div class="chip-row">
+        <a class="chip active" href="${item.fullUrl || item.thumb}" target="_blank" rel="noopener">OPEN FULL IMAGE</a>
+        <a class="chip" href="https://danbooru.donmai.us/posts/${item.id}" target="_blank" rel="noopener">VIEW POST #${item.id}</a>
+      </div>
+    `;
   }
 }
 
