@@ -240,6 +240,11 @@ private fun CyrozenRoot(
                                     VideoPlayTarget.Hentaiser(v.gid, v.title, v.coverUrl)
                                 )
                             },
+                            onOpenEpisode = { ep ->
+                                overlay = OverlayRoute.VideoPlayer(
+                                    VideoPlayTarget.HentaiMama(ep.url, ep.title, ep.thumbUrl)
+                                )
+                            },
                         )
                         MainTab.MANGA -> MangaTab(
                             showSearch = showSearch,
@@ -281,6 +286,7 @@ private fun CyrozenRoot(
                                 is VideoPlayTarget.Pornhub -> Triple("video", t.viewkey, "")
                                 is VideoPlayTarget.Eporner -> Triple("eporner", t.id, t.pageUrl)
                                 is VideoPlayTarget.Hentaiser -> Triple("hentai", t.gid, "")
+                                is VideoPlayTarget.HentaiMama -> Triple("hentai_ch", t.episodeUrl, "")
                                 is VideoPlayTarget.Premium -> Triple("premium", t.id, t.pageUrl)
                                 is VideoPlayTarget.Local -> Triple("local", t.video.id, "")
                             }
@@ -293,6 +299,7 @@ private fun CyrozenRoot(
                                         is VideoPlayTarget.Pornhub -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Eporner -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Hentaiser -> streams.title.ifBlank { t.title }
+                                        is VideoPlayTarget.HentaiMama -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Premium -> streams.title.ifBlank { t.title }
                                         is VideoPlayTarget.Local -> t.video.title
                                     }
@@ -300,6 +307,7 @@ private fun CyrozenRoot(
                                         is VideoPlayTarget.Pornhub -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Eporner -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Hentaiser -> streams.posterUrl.ifBlank { t.thumbUrl }
+                                        is VideoPlayTarget.HentaiMama -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Premium -> streams.posterUrl.ifBlank { t.thumbUrl }
                                         is VideoPlayTarget.Local -> t.video.thumbUrl
                                     }
@@ -394,6 +402,9 @@ private fun CyrozenRoot(
                                     when (bm.kind) {
                                         "hentai" -> overlay = OverlayRoute.VideoPlayer(
                                             VideoPlayTarget.Hentaiser(bm.id, bm.title, bm.thumbUrl)
+                                        )
+                                        "hentai_ch" -> overlay = OverlayRoute.VideoPlayer(
+                                            VideoPlayTarget.HentaiMama(bm.id, bm.title, bm.thumbUrl)
                                         )
                                         "premium" -> overlay = OverlayRoute.VideoPlayer(
                                             VideoPlayTarget.Premium(bm.id, bm.subtitle, bm.title, bm.thumbUrl)
