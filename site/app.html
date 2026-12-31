@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CYROZEN — Web App</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="webapp.css" />
+</head>
+<body class="webapp-body">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="brandDot"></span>
+      <span class="brand-name">CYROZEN</span>
+      <span class="safe-pill" id="safeBadge" hidden>SAFE</span>
+    </div>
+    <nav class="top-actions">
+      <a class="cta-pill" href="index.html" title="Back to Landing Page">SITE</a>
+      <button class="icon-btn" id="safeToggle" title="Safe Mode" aria-label="Safe Mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 8.2-7 9.5C8 20.2 5 16.5 5 12V6l7-3z"/></svg>
+      </button>
+      <button class="icon-btn" id="searchToggle" title="Search" aria-label="Search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      </button>
+      <button class="icon-btn" id="savedToggle" title="Saved &amp; Settings" aria-label="Saved">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 4h12v17l-6-4-6 4V4z"/></svg>
+      </button>
+      <button class="icon-btn" id="themeToggle" title="Theme" aria-label="Theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <div class="webapp-controls">
+    <div class="search-wrap" id="searchWrap" hidden>
+      <input id="searchInput" type="search" placeholder="Search..." autocomplete="off" />
+      <button id="searchClear" class="mini-btn" title="Clear">✕</button>
+    </div>
+    <div class="chip-row" id="primaryChips"></div>
+    <div class="chip-row" id="secondaryChips"></div>
+  </div>
+
+  <main class="webapp-main">
+    <div class="status-box" id="statusBox" hidden></div>
+    <div class="media-grid" id="mediaGrid"></div>
+    <div class="load-more-wrap" id="loadMoreWrap" hidden>
+      <button class="btn-outline" id="loadMoreBtn">LOAD MORE</button>
+    </div>
+  </main>
+
+  <nav class="bottom-dock" id="bottomDock"></nav>
+
+  <!-- Overlay Modal (Player / Detail / Reader / Saved) -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal-sheet" id="modalSheet">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle">PLAYER</div>
+        <div class="modal-actions" id="modalActions"></div>
+        <button class="icon-btn" id="modalClose" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="webapp.js"></script>
+</body>
+</html>
