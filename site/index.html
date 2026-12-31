@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CYROZEN — Minimalist Nothing-OS Media Hub</title>
+  <meta name="description" content="Minimalist Nothing-OS styled Android media hub for Videos, Premium Porn, Eporner, Hentai, Manga/Manhwa, and Doujinshi." />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="brandDot"></span>
+      <span class="brand-name">CYROZEN</span>
+      <span class="safe-pill" id="safeBadge" hidden>SAFE</span>
+    </div>
+    <nav class="top-actions">
+      <button class="icon-btn" id="safeToggle" title="Toggle Safe Mode" aria-label="Toggle Safe Mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.5-3 8.2-7 9.5C8 20.2 5 16.5 5 12V6l7-3z"/></svg>
+      </button>
+      <button class="icon-btn" id="themeToggle" title="Toggle Dark / Light" aria-label="Toggle Theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+      <a class="cta-pill" id="navDownload" href="https://github.com/enternalrev/cyrozen/releases/latest" target="_blank" rel="noopener">
+        <span class="dot small"></span>
+        <span>GET APK</span>
+      </a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="dot small"></span>
+          <span id="versionTag">ANDROID · NOTHING-OS UI · V1.8.0</span>
+        </div>
+        <h1>CYROZEN</h1>
+        <p class="subtitle">
+          Minimalist Nothing-OS media hub built in Kotlin &amp; Jetpack Compose.
+          Videos, Premium Porn, Eporner, Hentai, Manga/Manhwa, and Doujinshi — zero ads, zero trackers, offline downloads, and Safe Mode.
+        </p>
+        <div class="hero-buttons">
+          <a class="btn-primary" id="heroDownload" href="https://github.com/enternalrev/cyrozen/releases/latest" target="_blank" rel="noopener">
+            DOWNLOAD APK
+          </a>
+          <a class="btn-outline" href="https://github.com/enternalrev/cyrozen" target="_blank" rel="noopener">
+            SOURCE CODE
+          </a>
+        </div>
+        <div class="meta-row">
+          <span>ANDROID 8.0+</span>
+          <span>·</span>
+          <span>DOTO + JETBRAINS MONO</span>
+          <span>·</span>
+          <span>AMOLED BLACK / PAPER WHITE</span>
+        </div>
+      </div>
+
+      <div class="phone-frame" aria-label="Interactive Cyrozen app preview">
+        <div class="phone-notch"></div>
+        <div class="app-screen">
+          <div class="app-bar">
+            <div class="app-title">
+              <span class="dot small" id="phoneDot"></span>
+              <span>CYROZEN</span>
+              <span class="safe-pill" id="phoneSafe" hidden>SAFE</span>
+            </div>
+            <div class="app-icons">
+              <button class="mini-btn" id="phoneSafeBtn" title="Safe Mode">🛡</button>
+              <button class="mini-btn" id="phoneThemeBtn" title="Theme">◐</button>
+            </div>
+          </div>
+
+          <div class="chip-row" id="phoneChips"></div>
+          <div class="phone-grid" id="phoneGrid"></div>
+
+          <div class="phone-nav" id="phoneNav"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <span class="dot small"></span>
+        <h2>SECTIONS &amp; ENGINES</h2>
+      </div>
+      <div class="cards-grid" id="modulesGrid">
+        <article class="card">
+          <div class="card-tag">01 / VIDEOS</div>
+          <h3>VIDEOS</h3>
+          <p>Browse by Hot, Top Views, Rated, New, orientation filters, and categories with Media3 ExoPlayer HLS/MP4 playback and quality switching.</p>
+        </article>
+        <article class="card">
+          <div class="card-tag">02 / PREMIUM PORN</div>
+          <h3>PREMIUM PORN</h3>
+          <p>4K/HD streams with Search + Popular sorting, All Channels picker (Brazzers, Naughty America, Blacked, Tushy, Vixen...), and Model search with avatars.</p>
+        </article>
+        <article class="card">
+          <div class="card-tag">03 / EPORNER</div>
+          <h3>EPORNER</h3>
+          <p>100-per-page search and infinite scroll across Hot, Popular, Rated, and New, with direct H.264 / AV1 MP4 playback and offline saving.</p>
+        </article>
+        <article class="card">
+          <div class="card-tag">04 / HENTAI</div>
+          <h3>HENTAI</h3>
+          <p>Fast MP4 streaming by Hot, Latest, Top Views, Random, and tags including Big Boobs, Dark Skin, Uncensored, MILF, Ahegao, and Futa.</p>
+        </article>
+        <article class="card">
+          <div class="card-tag">05 / MANGA &amp; MANHWA</div>
+          <h3>MANGA</h3>
+          <p>Manga, Manhwa, and Manhua with genre filters, chapter lists, and a dual-mode Webtoon vertical scroll or horizontal paged reader.</p>
+        </article>
+        <article class="card">
+          <div class="card-tag">06 / DOUJINSHI</div>
+          <h3>DOUJIN</h3>
+          <p>Full gallery browser with #code direct lookup, Random gallery, Recent/Today/Week/All Time sorting, and 90+ searchable tags.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <span class="dot small"></span>
+        <h2>BUILT FOR SPEED &amp; PRIVACY</h2>
+      </div>
+      <div class="feature-strip">
+        <div class="feature-item">
+          <h4>SAFE MODE</h4>
+          <p>One tap on the shield hides all adult tabs and restricts Manga to safe-rated titles only.</p>
+        </div>
+        <div class="feature-item">
+          <h4>OFFLINE DOWNLOADS</h4>
+          <p>Save videos inside the app for offline playback or export MP4s directly to <code>Downloads/Cyrozen/</code>.</p>
+        </div>
+        <div class="feature-item">
+          <h4>AUTO-UPDATE</h4>
+          <p>Checks GitHub Releases on launch and prompts with an in-app <code>UPDATE</code> button whenever a new build ships.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>CYROZEN · ENTERNALREV</span>
+    <span id="releaseFooter">LATEST RELEASE: V1.8.0</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
